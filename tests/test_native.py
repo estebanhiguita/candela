@@ -135,6 +135,50 @@ class SyncTest(NotesCase):
         self.assertNotIn(ident(1), self.text())
         self.assertEqual(self.text(ns.ARCHIVE).count(ident(1)), 1)
 
+    def test_half_of_a_move_made_on_another_device(self):
+        self.sync(item())
+        self.put(self.text() + "\t- idea mía\n")
+        both = self.text()
+        # The archive arrives first: the block is in both notes for a while.
+        self.put(both, ns.ARCHIVE)
+        self.assertTrue(self.sync(item(base=OPEN))[0]["archived"])
+        self.assertIn("idea mía", self.text(ns.ARCHIVE))
+        self.assertNotIn("idea mía", self.text())
+
+    def test_copies_that_differ_are_left_alone(self):
+        self.sync(item())
+        self.put(self.text() + "\t- otra cosa\n", ns.ARCHIVE)
+        for _ in range(3):
+            self.assertFalse(self.sync(item(base=OPEN))[0]["archived"])
+        self.assertIn(ident(1), self.text())
+        self.assertIn("otra cosa", self.text(ns.ARCHIVE))
+
+    def test_lookup_never_writes_but_finds_a_line_that_came_back(self):
+        look = item(base=OPEN, lookup=True)
+        self.assertEqual(self.sync(look)[0]["status"], "deleted")
+        self.assertEqual(os.listdir(self.folder), [])
+        self.sync(item())
+        self.put(self.text().replace("- [ ]", "- [x]"))
+        self.assertTrue(self.sync(look)[0]["done"])
+
+    def test_nested_item_travels_with_its_parent(self):
+        for order in ((1, 2), (2, 1)):
+            for name in (ns.TASKS, ns.ARCHIVE):
+                self.put("", name)
+            self.put("- [ ] A ^%s\n\t- [ ] B ^%s\n\t\t- nota\n" % (ident(1), ident(2)))
+            wants = {1: item(1, archived=True, base=OPEN), 2: item(2, done=True, base=OPEN)}
+            results = self.sync(*[wants[n] for n in order])
+            self.assertTrue(all(r["archived"] for r in results))
+            self.assertNotIn("pst-", self.text())
+            self.assertEqual(self.text(ns.ARCHIVE).count("pst-"), 2)
+            self.assertIn("\t- [x] B", self.text(ns.ARCHIVE))
+
+    def test_nested_item_moved_alone_becomes_top_level(self):
+        self.put("- [ ] A ^%s\n\t- [ ] B ^%s\n\t\t- nota\n" % (ident(1), ident(2)))
+        self.sync(item(1, base=OPEN), item(2, archived=True, base=OPEN))
+        self.assertIn("\n- [ ] B ^%s\n\t- nota\n" % ident(2), self.text(ns.ARCHIVE))
+        self.assertEqual(self.text(), "- [ ] A ^%s\n" % ident(1))
+
     def test_new_items_stay_inside_their_section(self):
         self.put("## Pendientes\n- [ ] mía\n\n## Otra\ntexto\n")
         self.sync(item())

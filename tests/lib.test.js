@@ -16,13 +16,18 @@ test('addresses lose session tokens and keep the rest', () => {
     'https://e.com/a?id=5&token=x&q=a+b': 'https://e.com/a?id=5&q=a+b',
     'https://u:p@e.com/': 'https://e.com/',
     'https://e.com/?ACCESS_TOKEN=1&PHPSESSID=2&X-Amz-Signature=3&reset_token=4': 'https://e.com/',
-    'https://e.com/cb?code=1&state=2': 'https://e.com/cb',
+    'https://e.com/cb?code=4f0AbCdEf123456789&state=2': 'https://e.com/cb',
+    'https://e.com/buy?code=AB12&state=CO': 'https://e.com/buy?code=AB12&state=CO',
+    'https://e.com/v?ticket=4812&session=101': 'https://e.com/v?ticket=4812&session=101',
+    'https://e.com/v?ticket=ST-1a2b3c4d5e6f7a8b': 'https://e.com/v',
+    'https://e.com/?userToken=S&next=%2Fcb%3Faccess_token%3DS%26a%3D1': 'https://e.com/?next=%2Fcb%3Fa%3D1',
+    'https://e.com/?next=https%3A%2F%2Ff.com': 'https://e.com/?next=https%3A%2F%2Ff.com',
     'https://e.com/shop?code=SALE': 'https://e.com/shop?code=SALE',
     'https://e.com/a;jsessionid=99?x=1': 'https://e.com/a?x=1',
     [`https://e.com/?v=${JWT}`]: 'https://e.com/',
     'https://e.com/#access_token=1&b=2': 'https://e.com/#b=2',
     'https://e.com/#/ruta?token=1&b=2': 'https://e.com/#/ruta?b=2',
-    'https://e.com/?next=https%3A%2F%2Ff.com%2F%3Fsid%3D1': 'https://e.com/?next=https%3A%2F%2Ff.com%2F',
+    'https://e.com/?next=https%3A%2F%2Ff.com%2F%3Fphpsessid%3D1': 'https://e.com/?next=https%3A%2F%2Ff.com%2F',
     'https://e.com/?author=ana&monkey=1&design=2': 'https://e.com/?author=ana&monkey=1&design=2',
     'https://e.com/?q=%E0%A4%A': 'https://e.com/?q=%E0%A4%A',
   };
@@ -84,7 +89,7 @@ test('model answers and page text are reduced to plain text', () => {
 });
 
 const candidate = (n, extra) => ({
-  key: `k${n}`, url: `https://example.com/${n}`, title: `T${n}`, kind: 'leer', task: '', minutes: 5,
+  key: `k${n}`, cleanKey: `c${n}`, url: `https://example.com/${n}`, title: `T${n}`, kind: 'leer', task: '', minutes: 5,
   summary: '', noSummary: true, ai: 'pending', text: 'texto', words: 3, ...extra,
 });
 
@@ -114,17 +119,40 @@ test('at most three a day, fixed for the day, and everyone gets a turn', () => {
   assert.notEqual(dayOf(new Date(2026, 4, 20, 9), 8), dayOf(new Date(2026, 4, 20, 7), 8));
 });
 
-test('ignored for 30 days goes to the archive; snoozing counts from its return', () => {
+test('proposed and ignored for 30 days goes to the archive', () => {
   const state = emptyState();
-  const [a, b] = [1, 2].map((n) => saveCandidate(state, candidate(n), NOW, false));
-  act(state, b.id, 'snooze', NOW);
-  archiveIgnored(state, NOW + 30 * DAY - 1);
-  assert.equal(a.archived, false);
+  const [a, b, c, d] = [1, 2, 3, 4].map((n) => saveCandidate(state, candidate(n), NOW + n, false));
+  pickDaily(state, NOW + 10);
+  act(state, b.id, 'snooze', NOW + 10);
+  // Being proposed again does not restart the count.
+  for (let n = 1; n < 30; n += 1) pickDaily(state, NOW + n * DAY);
   archiveIgnored(state, NOW + 30 * DAY);
-  assert.deepEqual([a.archived, a.reason, b.archived], [true, 'ignored', false]);
-  act(state, a.id, 'restore', NOW + 31 * DAY);
-  archiveIgnored(state, NOW + 31 * DAY);
   assert.equal(a.archived, false);
+  archiveIgnored(state, NOW + 10 + 30 * DAY);
+  assert.deepEqual([a, b, c, d].map((i) => i.archived), [true, false, true, false]);
+  assert.equal(a.reason, 'ignored');
+  act(state, a.id, 'restore', NOW + 31 * DAY);
+  archiveIgnored(state, NOW + 90 * DAY);
+  assert.equal(a.archived, false, 'not proposed again yet');
+});
+
+test('a snoozed page returns when promised, even with a long queue', () => {
+  const state = emptyState();
+  const items = Array.from({ length: 30 }, (_, n) => saveCandidate(state, candidate(n), NOW + n, false));
+  pickDaily(state, NOW + 50);
+  act(state, items[0].id, 'snooze', NOW + 50);
+  pickDaily(state, NOW + 2 * DAY);
+  assert.ok(!state.daily.ids.includes(items[0].id));
+  pickDaily(state, NOW + 3 * DAY + 60);
+  assert.equal(state.daily.ids[0], items[0].id);
+});
+
+test('pages that only share a cleaned address stay apart', () => {
+  const state = emptyState();
+  const url = 'https://example.com/x';
+  const first = saveCandidate(state, candidate(1, { url, cleanKey: 'same' }), NOW, false);
+  assert.notEqual(saveCandidate(state, candidate(2, { url, cleanKey: 'same' }), NOW, false).id, first.id);
+  assert.equal(saveCandidate(state, candidate(3, { url, key: 'same' }), NOW, false).id, first.id);
 });
 
 test('note answers', () => {
@@ -143,8 +171,21 @@ test('note answers', () => {
   assert.equal(item.done, false);
   assert.equal(waitingForNote(state), 1);
 
+  // Ticked there and released here during the same exchange.
+  const crossed = toMessage(item);
+  act(state, item.id, 'release', NOW);
+  applyNote(state, { ...crossed, want: { done: false, archived: false } }, { status: 'ok', done: true, archived: false }, NOW);
+  assert.deepEqual([item.done, item.archived], [true, true]);
+  act(state, item.id, 'restore', NOW);
+  applyNote(state, toMessage(item), { status: 'ok', done: false, archived: false }, NOW);
+
   applyNote(state, toMessage(item), { status: 'deleted' }, NOW);
-  assert.deepEqual([item.gone, item.archived, toSync(state, NOW).length], [true, true, 0]);
+  assert.deepEqual([item.gone, item.archived, waitingForNote(state)], [true, true, 0]);
+  const lookup = toMessage(item);
+  assert.deepEqual([lookup.lookup, lookup.want], [true, lookup.base]);
+  applyNote(state, lookup, { status: 'ok', done: true, archived: false }, NOW);
+  assert.deepEqual([item.gone, item.archived, item.done], [false, false, true]);
+  applyNote(state, toMessage(item), { status: 'deleted' }, NOW);
   const old = item.id;
   act(state, old, 'restore', NOW);
   assert.equal(state.items[old], undefined);

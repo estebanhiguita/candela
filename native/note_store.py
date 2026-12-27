@@ -191,6 +191,12 @@ def pick(want, base, seen):
     return want if want != base else seen
 
 
+def dedent(block):
+    """A block as a top-level list item, so nesting does not affect moves."""
+    prefix = block[0][:indent_of(block[0])]
+    return [(l[len(prefix):] if l.startswith(prefix) else l).rstrip("\r") for l in block]
+
+
 def merge(texts, items, remove):
     """Return new texts and one result per item.
 
@@ -199,16 +205,41 @@ def merge(texts, items, remove):
     between the two writes can duplicate a block but never lose it.
     """
     lines = {name: None if text is None else text.split("\n") for name, text in texts.items()}
-    results = []
-    for item in items:
-        ident, want = item["id"], item["want"]
-        base = item.get("base") or {"done": False, "archived": False}
-        where = {n: index(ls).get(ident) for n, ls in lines.items() if ls is not None}
-        homes = [name for name in (TASKS, ARCHIVE) if where.get(name) is not None]
+    nothing = {"done": False, "archived": False}
 
-        if not homes:
+    def find(ident):
+        places = {name: index(ls).get(ident) for name, ls in lines.items() if ls is not None}
+        return {name: at for name, at in places.items() if at is not None}
+
+    # Checkboxes first, in every copy: moves compare whole blocks, which may
+    # contain other items nested by the owner.
+    marks, depth = {}, {}
+    for item in items:
+        base = item.get("base") or nothing
+        boxes = []
+        for name, at in find(item["id"]).items():
+            depth[item["id"]] = min(depth.get(item["id"], 1000), indent_of(lines[name][at]))
+            match = CHECKBOX_RE.match(lines[name][at])
+            if match:
+                boxes.append((name, at, match, match.group(2) in "xX"))
+        # Without a checkbox the owner turned the task into something else.
+        changed = any(seen != base["done"] for _, _, _, seen in boxes)
+        seen_done = base["done"] != changed
+        done = pick(item["want"]["done"], base["done"], seen_done) if boxes else item["want"]["done"]
+        for name, at, match, seen in boxes:
+            if seen != done:
+                lines[name][at] = match.group(1) + ("x" if done else " ") + match.group(3)
+        marks[item["id"]] = done
+
+    results = []
+    for item in sorted(items, key=lambda entry: depth.get(entry["id"], 0)):
+        ident, want = item["id"], item["want"]
+        base = item.get("base") or nothing
+        where = find(ident)
+
+        if not where:
             home = ARCHIVE if base["archived"] else TASKS
-            if item.get("base") and lines[home] is not None:
+            if item.get("lookup") is True or (item.get("base") and lines[home] is not None):
                 results.append({"id": ident, "status": "deleted"})
                 continue
             target = ARCHIVE if want["archived"] else TASKS
@@ -218,42 +249,27 @@ def merge(texts, items, remove):
             results.append({"id": ident, "status": "ok", **want})
             continue
 
-        if len(homes) == 2:
-            archived = want["archived"]
+        blocks = {n: dedent(lines[n][at:block_end(lines[n], at)]) for n, at in where.items()}
+        if len(where) == 2:
+            twins = blocks[TASKS] == blocks[ARCHIVE]
+            # Cloud services deliver each note on its own, so half of a move
+            # made elsewhere looks like a copy: the new place is the right one.
+            seen = twins != base["archived"]
         else:
-            archived = pick(want["archived"], base["archived"], homes[0] == ARCHIVE)
-        target = ARCHIVE if archived else TASKS
-        source = homes[0] if len(homes) == 1 else target
+            twins = False
+            seen = ARCHIVE in where
+        archived = pick(want["archived"], base["archived"], seen)
+        target, other = (ARCHIVE, TASKS) if archived else (TASKS, ARCHIVE)
 
-        at = where[source]
-        match = CHECKBOX_RE.match(lines[source][at])
-        done = base["done"]
-        if match:
-            seen = match.group(2) in "xX"
-            done = pick(want["done"], base["done"], seen)
-            if done != seen:
-                mark = "x" if done else " "
-                lines[source][at] = match.group(1) + mark + match.group(3)
-        else:
-            # The owner turned the task into something else: leave it alone.
-            done = want["done"]
-
-        block = lines[source][at:block_end(lines[source], at)]
-        if source != target:
+        if target not in where:
             if lines[target] is None:
                 lines[target] = HEADERS[target].split("\n")
-            moved = [line.rstrip("\r") for line in block]
-            insert(target, lines[target], moved)
-            if remove:
-                del lines[source][at:at + len(block)]
-        elif len(homes) == 2 and remove:
-            other = TASKS if target == ARCHIVE else ARCHIVE
-            start = where[other]
-            copy = lines[other][start:block_end(lines[other], start)]
-            # Only drop the leftover of an interrupted move, never an edited copy.
-            if [l.rstrip("\r") for l in copy] == [l.rstrip("\r") for l in block]:
-                del lines[other][start:start + len(copy)]
-        results.append({"id": ident, "status": "ok", "done": done, "archived": archived})
+            insert(target, lines[target], blocks[other])
+        # Drop the original of a move, but never a copy that differs.
+        if remove and other in where and (twins or target not in where):
+            at = where[other]
+            del lines[other][at:block_end(lines[other], at)]
+        results.append({"id": ident, "status": "ok", "done": marks[ident], "archived": archived})
     merged = {name: None if ls is None else "\n".join(ls) for name, ls in lines.items()}
     return merged, results
 

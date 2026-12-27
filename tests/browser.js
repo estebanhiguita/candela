@@ -43,6 +43,8 @@ const PAGES = {
   'borrador.example/': page('Borrador', '', '<textarea></textarea>'),
   'controlado.example/': page('Controlado', '', '<input id=i><script>i.oninput=()=>i.setAttribute("value",i.value)</script>'),
   'sombra.example/': page('Sombra', '', '<x-a></x-a><script>const r=document.querySelector("x-a").attachShadow({mode:"closed"});r.innerHTML="<textarea>hola</textarea>"</script>'),
+  'editor.example/': page('Editor', '', '<div role=textbox tabindex=0></div><script>document.querySelector("[role]").editContext = new EditContext({ text: "borrador" })</script>'),
+  'pregunta.example/': page('Pregunta al salir', 'Una página que pide confirmar.', '<button>Seguir</button><script>onbeforeunload = (e) => e.preventDefault()</script>'),
   'marco.example/': page('Marco', '', '<iframe src="http://otro.example/"></iframe>'),
   'otro.example/': page('Otro', '', '<div contenteditable>a medias</div>'),
   'buscador.example/': page('Resultados del buscador', 'Búsqueda.', '<form role=search><input value="faros"></form><iframe srcdoc="hola"></iframe>'),
@@ -148,6 +150,9 @@ try {
     await tabs.borrador.locator('textarea').fill('sin terminar');
     await tabs.controlado.bringToFront();
     await tabs.controlado.locator('input').fill('ana');
+    await tabs.pregunta.bringToFront();
+    await tabs.pregunta.getByRole('button').click();
+    tabs.pregunta.on('dialog', () => {});
     await tabs.dormida.bringToFront();
     await dashboard.bringToFront();
     await worker.evaluate(async () => {
@@ -179,8 +184,8 @@ try {
     await until(async () => (await state()).candidates.length, 'candidates');
     const { candidates, skipped } = await state();
     assert.deepEqual(candidates.map((c) => new URL(c.url).host.split('.')[0]).sort(),
-      ['buscador', 'cambia', 'cursos', 'dormida', 'huerta', 'mala', 'mapas', 'quitar']);
-    assert.deepEqual(skipped, { draft: 4, unknown: 0 });
+      ['buscador', 'cambia', 'cursos', 'dormida', 'huerta', 'mala', 'mapas', 'pregunta', 'quitar']);
+    assert.deepEqual(skipped, { draft: 5, unknown: 0 });
     assert.ok(!JSON.stringify(await worker.evaluate(() => chrome.storage.local.get())).includes('SECRETO'));
   });
 
@@ -200,16 +205,21 @@ try {
     await dashboard.reload();
     await dashboard.waitForSelector('.card');
     await dashboard.locator('.card', { hasText: 'Recetas de pan' }).getByRole('button').click();
-    await until(async () => (await state()).candidates.length === 7, 'dismiss');
+    await until(async () => (await state()).candidates.length === 8, 'dismiss');
     await patch({ settings: { staleDays: 0 } });
     // Typed without being looked at from the list: the last check must notice.
     await tabs.cambia.evaluate(() => { document.querySelector('textarea').value = 'una respuesta'; });
     await shot('por-cerrar');
+    // Unloading a tab after the list was made changes its id.
+    await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url: 'http://huerta.example/*' });
+      await chrome.tabs.discard(tab.id);
+    });
     const before = (await urls()).length;
     await dashboard.getByRole('button', { name: /^Guardar y cerrar/ }).click();
-    await until(async () => Object.keys((await state()).items).length === 6, 'saved');
+    await until(async () => Object.keys((await state()).items).length === 7, 'saved');
     await until(async () => (await urls()).length === before - 6, 'closed');
-    for (const host of ['quitar', 'cambia', 'borrador', 'controlado', 'sombra', 'marco', 'fijada', 'mail']) {
+    for (const host of ['quitar', 'cambia', 'borrador', 'controlado', 'sombra', 'marco', 'editor', 'pregunta', 'fijada', 'mail']) {
       assert.ok(await isOpen(host), `${host} stays open`);
     }
     assert.ok(!(await isOpen('huerta')));
@@ -226,7 +236,7 @@ try {
     await until(() => fs.existsSync(tasks), `note: ${(await state()).host.error}`);
     await until(async () => (await state()).host.ok, 'connected');
     const note = fs.readFileSync(tasks, 'utf8');
-    assert.equal(note.match(/^- \[ \] /gm).length, 6);
+    assert.equal(note.match(/^- \[ \] /gm).length, 7);
     assert.ok(note.includes('- [ ] Hacer: Completar la inscripción al taller de cerámica (10 min) ^pst-'));
     assert.ok(note.includes('(<http://huerta.example/riego?tema=agua>)'));
     assert.ok(!/(?<!\\)\]\(javascript/.test(note));

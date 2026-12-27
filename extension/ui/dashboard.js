@@ -22,6 +22,7 @@ let ai = { summarizer: 'unavailable', model: 'unavailable' };
 let progress = '';
 let filter = 'pendientes';
 let dirty = false;
+let shown = '';
 
 /** Build an element. Text is always inserted as text, never as HTML. */
 function h(tag, props = {}, ...children) {
@@ -52,20 +53,25 @@ async function ask(message) {
 }
 
 function button(text, action, props = {}) {
+  let busy = false;
   return h('button', {
     type: 'button',
     ...props,
     onclick: async (event) => {
-      const el = event.currentTarget;
-      el.disabled = true;
+      // The list moves after each action, so a second quick click would land on another page.
+      if (busy || event.detail > 1) return;
+      busy = true;
       try {
         await action();
       } finally {
-        el.disabled = false;
+        busy = false;
       }
     },
   }, text);
 }
+
+/** Identifies a button across renders, to keep the keyboard in its place. */
+const keyOf = (el) => `${el.closest('li')?.dataset.id ?? ''}|${el.textContent}`;
 
 const act = (item, action, text) => async () => {
   if ((await ask({ type: 'act', id: item.id, action }))?.ok && text) say(text);
@@ -119,7 +125,7 @@ function today(state) {
       ? `${plural(items.length, 'página', 'páginas')}, unos ${items.reduce((sum, i) => sum + i.minutes, 0)} minutos en total.`
       : 'Cada mañana aparecen aquí hasta tres páginas guardadas.'),
     aiNote(),
-    h('ul', { className: 'list' }, items.map((item) => h('li', { className: 'card' },
+    h('ul', { className: 'list' }, items.map((item) => h('li', { className: 'card', 'data-id': item.id },
       describe(item),
       h('div', { className: 'actions' },
         button('Hacer ahora', act(item, 'open'), { className: 'primary' }),
@@ -144,8 +150,9 @@ function review(state) {
       : `Aquí aparecen las que pasan ${days} sin que las mires.`),
     h('div', { className: 'actions' }, button('Buscar ahora', () => ask({ type: 'scan' }).then(summarize))),
     aiNote(),
-    h('ul', { className: 'list' }, list.map((c) => h('li', { className: 'card row' },
+    h('ul', { className: 'list' }, list.map((c) => h('li', { className: 'card row', 'data-id': c.key },
       h('div', {}, describe(c),
+        c.trimmed ? h('p', { className: 'soft small' }, 'Se guarda sin la clave de acceso que trae su dirección; al reabrirla puede pedirte entrar.') : null,
         c.tabIds.length > 1 ? h('p', { className: 'soft small' }, `Abierta ${c.tabIds.length} veces`) : null),
       button('Quitar', () => ask({ type: 'dismiss', key: c.key }), { 'aria-label': `Quitar de la lista: ${c.title}` })))),
     draft + unknown ? h('p', { className: 'soft small', style: 'margin-top:20px' }, [
@@ -189,7 +196,7 @@ function saved(state) {
         onclick: () => { filter = name; render(); },
       }, `${names[name]} (${groups[name].length})`))),
     groups[filter].length ? null : h('p', { className: 'soft', style: 'margin-top:24px' }, 'No hay nada aquí.'),
-    h('ul', { className: 'list' }, groups[filter].map((item) => h('li', { className: 'card' },
+    h('ul', { className: 'list' }, groups[filter].map((item) => h('li', { className: 'card', 'data-id': item.id },
       describe(item),
       item.archived && REASON[item.reason] ? h('p', { className: 'soft small' }, REASON[item.reason]) : null,
       h('div', { className: 'actions' },
@@ -211,6 +218,7 @@ function settings(state) {
     const values = { staleDays: Number(days.value), morningHour: Number(hour.value), sensitive: sites.value.split('\n') };
     if (!(await ask({ type: 'settings', settings: values }))?.ok) return;
     dirty = false;
+    shown = '';
     say('Ajustes guardados.');
     render();
   };
@@ -250,7 +258,18 @@ async function render() {
     if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  // Skip bookkeeping changes: rebuilding the page moves things under the pointer.
+  const { host, scannedOn, openedOn, ...rest } = state;
+  const signature = JSON.stringify([name, filter, ai, progress, host.ok, host.error, rest]);
+  if (signature === shown) return;
+  shown = signature;
+  const focused = view.contains(document.activeElement) && document.activeElement !== view
+    ? keyOf(document.activeElement) : null;
   view.replaceChildren(...VIEWS[name](state).flat().filter(Boolean));
+  if (focused !== null) {
+    const same = [...view.querySelectorAll('button')].find((el) => keyOf(el) === focused);
+    (same ?? view).focus({ preventScroll: true });
+  }
 }
 
 async function summarize() {
@@ -259,6 +278,7 @@ async function summarize() {
 
 window.addEventListener('hashchange', () => {
   dirty = false;
+  shown = '';
   render().then(() => { view.focus(); window.scrollTo(0, 0); });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -271,5 +291,5 @@ chrome.storage.onChanged.addListener((changes, area) => {
 await render();
 ai = await availability();
 await render();
-ask({ type: 'sync' });
+ask({ type: 'opened' }).then(summarize);
 summarize();

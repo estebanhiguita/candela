@@ -30,14 +30,15 @@ export const isPending = (item) => !item.done && !item.archived;
 /** Add a page, or bring back the item that already holds the same address. */
 export function saveCandidate(state, candidate, now, waitForSummary) {
   const waiting = waitForSummary && candidate.ai === 'pending';
-  const known = Object.values(state.items).find((i) => i.url === candidate.url && !i.gone);
+  const known = Object.values(state.items).find((i) => i.keys.includes(candidate.key) && !i.gone);
   const item = known ?? {
-    id: newId(), url: candidate.url, title: candidate.title, createdAt: now, base: null,
+    // The exact address, and the cleaned one it will have when opened again.
+    id: newId(), keys: [candidate.key, candidate.cleanKey], url: candidate.url, title: candidate.title, createdAt: now, base: null,
     summary: candidate.summary, noSummary: candidate.noSummary, kind: candidate.kind,
     task: candidate.task, minutes: candidate.minutes, words: candidate.words,
     ai: waiting ? 'pending' : 'settled', text: waiting ? candidate.text : '', proposedAt: 0,
   };
-  Object.assign(item, { done: false, archived: false, reason: '', touchedAt: now, snoozeUntil: 0 });
+  Object.assign(item, { done: false, archived: false, reason: '', touchedAt: now, shownAt: 0, snoozeUntil: 0 });
   state.items[item.id] = item;
   return item;
 }
@@ -46,6 +47,7 @@ export function act(state, id, action, now) {
   const item = state.items[id];
   if (!item) return null;
   item.touchedAt = now;
+  item.shownAt = 0;
   if (action === 'snooze') item.snoozeUntil = now + SNOOZE;
   else if (action === 'done') item.done = true;
   else if (action === 'release') Object.assign(item, { archived: true, reason: 'released' });
@@ -62,9 +64,10 @@ export function act(state, id, action, now) {
   return item;
 }
 
+/** Ignored means proposed and left without an answer, not merely waiting its turn. */
 export function archiveIgnored(state, now) {
   for (const item of Object.values(state.items)) {
-    if (isPending(item) && now - Math.max(item.touchedAt, item.snoozeUntil) >= ARCHIVE_AFTER) {
+    if (isPending(item) && item.shownAt && now - item.shownAt >= ARCHIVE_AFTER) {
       Object.assign(item, { archived: true, reason: 'ignored' });
     }
   }
@@ -74,12 +77,13 @@ export function archiveIgnored(state, now) {
 export function pickDaily(state, now) {
   const today = dayOf(now, state.settings.morningHour);
   if (state.daily.date === today) return;
+  const due = (item) => (item.snoozeUntil ? 0 : 1);
   const rank = { hacer: 0, consultar: 1, leer: 2 };
   const chosen = Object.values(state.items)
     .filter((item) => isPending(item) && item.snoozeUntil <= now)
-    .sort((a, b) => a.proposedAt - b.proposedAt || rank[a.kind] - rank[b.kind] || a.createdAt - b.createdAt)
+    .sort((a, b) => due(a) - due(b) || a.proposedAt - b.proposedAt || rank[a.kind] - rank[b.kind] || a.createdAt - b.createdAt)
     .slice(0, DAILY);
-  for (const item of chosen) item.proposedAt = now;
+  for (const item of chosen) Object.assign(item, { proposedAt: now, shownAt: item.shownAt || now, snoozeUntil: 0 });
   state.daily = { date: today, ids: chosen.map((item) => item.id) };
 }
 
@@ -88,10 +92,13 @@ export function pickDaily(state, now) {
 export const flags = (item) => ({ done: item.done, archived: item.archived });
 const same = (a, b) => Boolean(a && b) && a.done === b.done && a.archived === b.archived;
 
-/** Items the note must know about. A summary in progress holds a line for a day at most. */
+/**
+ * Items to compare with the note, including those whose line was deleted: it
+ * may come back. A summary in progress holds a new line for a day at most.
+ */
 export function toSync(state, now) {
   return Object.values(state.items).filter(
-    (item) => !item.gone && !(item.ai === 'pending' && !item.base && now - item.createdAt < DAY),
+    (item) => !(item.ai === 'pending' && !item.base && now - item.createdAt < DAY),
   );
 }
 
@@ -101,7 +108,7 @@ export function waitingForNote(state) {
 
 export function toMessage(item) {
   return {
-    id: item.id, want: flags(item), base: item.base, title: item.title, url: item.url,
+    id: item.id, lookup: Boolean(item.gone), want: item.gone ? item.base : flags(item), base: item.base, title: item.title, url: item.url,
     kind: item.kind, task: item.task, minutes: item.minutes, summary: item.summary,
     noSummary: item.noSummary,
   };
@@ -112,14 +119,19 @@ export function applyNote(state, sent, result, now) {
   const item = state.items[sent.id];
   if (!item) return;
   if (result.status === 'deleted') {
-    Object.assign(item, { gone: true, archived: true, reason: 'deleted', base: null });
+    if (!item.gone && item.base) Object.assign(item, { gone: true, archived: true, reason: 'deleted' });
     return;
   }
   if (result.status !== 'ok') return;
-  item.base = { done: result.done === true, archived: result.archived === true };
-  if (!same(flags(item), sent.want) || same(flags(item), item.base)) return;
-  const reopened = (item.done && !result.done) || (item.archived && !result.archived);
-  Object.assign(item, item.base);
-  if (item.archived && !item.reason) item.reason = 'moved';
-  if (reopened) Object.assign(item, { touchedAt: now, snoozeUntil: 0 });
+  const base = { done: result.done === true, archived: result.archived === true };
+  const before = { ...flags(item) };
+  // Each flag on its own: ticking a box there and releasing here are both kept.
+  for (const flag of ['done', 'archived']) {
+    if (item.gone || item[flag] === sent.want[flag]) item[flag] = base[flag];
+  }
+  Object.assign(item, { base, gone: false });
+  if (item.archived && !before.archived) item.reason = 'moved';
+  if ((before.done && !item.done) || (before.archived && !item.archived)) {
+    Object.assign(item, { reason: '', touchedAt: now, shownAt: 0, snoozeUntil: 0 });
+  }
 }

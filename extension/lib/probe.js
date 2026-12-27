@@ -29,6 +29,9 @@ export function inspectFrame() {
       if (options.some((o, i) => o.selected !== initial[i])) draft = true;
     } else if (el.isContentEditable && !el.parentElement?.isContentEditable) {
       if (el.textContent.trim() || el.querySelector('img, video')) draft = true;
+    } else if (el.editContext || (el.getAttribute('role') === 'textbox' && !el.isContentEditable)) {
+      // Code editors draw their own text, so what they hold cannot be read.
+      if (!isSearch(el)) draft = true;
     }
   }
 

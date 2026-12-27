@@ -124,7 +124,7 @@ export function summarizePending(load) {
         const answer = next.entry.text ? await describe(next.entry, tools).catch(() => null) : null;
         await update((state) => {
           // It may have been saved while the model was working.
-          const saved = Object.values(state.items).filter((i) => i.url === next.entry.url);
+          const saved = Object.values(state.items).filter((i) => i.id === next.id || i.keys.includes(next.id));
           for (const entry of [state.candidates.find((c) => c.key === next.id), ...saved]) apply(entry, answer);
           for (const item of saved) item.text = '';
         });

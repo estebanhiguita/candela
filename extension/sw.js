@@ -1,4 +1,6 @@
-import { dismiss, forgetSensitive, getSeen, markSeen, probeTabs, saveAndClose, scan } from './lib/collect.js';
+import {
+  dismiss, forgetSensitive, getSeen, listIsCurrent, markSeen, probeTabs, renameTab, saveAndClose, scan,
+} from './lib/collect.js';
 import { act, archiveIgnored, dayOf, pickDaily } from './lib/items.js';
 import { syncNotes } from './lib/native.js';
 import { DEFAULT_SETTINGS, normalizeSite } from './lib/rules.js';
@@ -32,7 +34,7 @@ function tick() {
     await markSeen(active.map((tab) => tab.id));
     const { settings, scannedOn } = await load();
     const today = dayOf(Date.now(), settings.morningHour);
-    if (scannedOn === today) await probeTabs(await chrome.tabs.query({}), settings);
+    if (scannedOn === today && (await listIsCurrent())) await probeTabs();
     else {
       await scan();
       await update((state) => { state.scannedOn = today; });
@@ -68,13 +70,15 @@ async function onActivated({ tabId, windowId }) {
   if (!previous || previous === tabId) return;
   const left = await chrome.tabs.get(previous).catch(() => null);
   if (!left?.url || left.active) return;
-  const { settings } = await load();
-  const twins = (await chrome.tabs.query({})).filter((tab) => tab.url === left.url);
-  await probeTabs(twins, settings);
+  await probeTabs((tab) => tab.url === left.url);
 }
 
 const handlers = {
   scan: () => scan(),
+  async opened() {
+    if (!(await listIsCurrent())) await scan();
+    await syncNotes();
+  },
   sync: () => syncNotes(),
   dismiss: ({ key }) => dismiss(key),
   async close({ approved, waitForSummary }) {
@@ -118,16 +122,10 @@ chrome.tabs.onRemoved.addListener((id) => navigator.locks.request('seen', async 
   delete seen[id];
   await chrome.storage.session.set({ seen });
 }));
-// Chrome gives a tab a new id when it unloads it.
-chrome.tabs.onReplaced.addListener((added, removed) => navigator.locks.request('seen', async () => {
-  const seen = await getSeen();
-  if (seen[removed]) seen[added] = seen[removed];
-  delete seen[removed];
-  await chrome.storage.session.set({ seen });
-}));
+chrome.tabs.onReplaced.addListener(renameTab);
 chrome.action.onClicked.addListener(() => showDashboard(true));
-chrome.alarms.onAlarm.addListener(tick);
-chrome.runtime.onStartup.addListener(tick);
+chrome.alarms.onAlarm.addListener(() => tick());
+chrome.runtime.onStartup.addListener(() => tick());
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === 'install') await showDashboard(true);
   await tick();
