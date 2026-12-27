@@ -83,7 +83,7 @@ def saved_folder(app_dir):
 def program_source(folder, ident):
     """Everything that runs, as one Python program."""
     lines = ["import sys, types"]
-    for name in ("note_store", "host"):
+    for name in ("note_store", "mac_memory", "host"):
         with open(os.path.join(HERE, name + ".py"), encoding="utf-8") as handle:
             code = handle.read()
         lines.append("module = sys.modules[%r] = types.ModuleType(%r)" % (name, name))

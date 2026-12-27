@@ -24,6 +24,11 @@ export function waited(since) {
   return days > 0 ? plural(days, 'día', 'días') : 'hoy';
 }
 
+export function ago(time) {
+  const hours = Math.floor((Date.now() - time) / 3_600_000);
+  return hours < 24 ? `hace ${plural(Math.max(1, hours), 'hora', 'horas')}` : `hace ${waited(time)}`;
+}
+
 /** One solid button per screen; the others are plain words. The key is told by the tooltip and to assistive technology. */
 export function Button({ children, keys, primary, quiet, disabled, onPress, ...rest }) {
   const busy = useRef(false);

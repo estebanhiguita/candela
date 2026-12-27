@@ -3,30 +3,36 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
 import { openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
+import { emptyMemory, LASTING } from '../extension/lib/memory.js';
 import { hostFails, HostProblem } from './host.jsx';
 import { Button, plural, useKeys } from './kit.jsx';
+import { Memory, MemoryNotice, SleepReport } from './memory.jsx';
 import { Review } from './review.jsx';
 import { Saved } from './saved.jsx';
 import { Settings } from './settings.jsx';
 import { Today } from './today.jsx';
 
 const popup = location.search === '?popup';
-const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', ajustes: 'Ajustes' };
-const ROUTES = popup ? ['hoy', 'cerrar'] : Object.keys(NAMES);
+const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', memoria: 'Memoria', ajustes: 'Ajustes' };
+const ROUTES = popup ? ['hoy', 'cerrar', 'memoria'] : Object.keys(NAMES);
 document.documentElement.classList.toggle('popup', popup);
 
 const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
 
-function routeFrom(state) {
+const loadMemory = async () => ({ ...emptyMemory(), ...(await chrome.storage.session.get('memory')).memory });
+const short = ({ state }) => state === 'tight' || state === 'limit';
+
+function routeFrom(state, urgent = false) {
   const name = location.hash.slice(1);
   if (Object.hasOwn(NAMES, name)) return name;
   // The popup opens on what needs an answer.
+  if (popup && urgent) return 'memoria';
   return popup && state.candidates.length ? 'cerrar' : 'hoy';
 }
 
 function Shortcuts({ dialog }) {
   const rows = [
-    ['Cambiar de sección', '1', '2', '3', '4'], ['Deshacer lo último', 'Z'], ['Guardar y cerrar la lista', '⌘ ↵'],
+    ['Cambiar de sección', '1', '2', '3', '4'], ['Memoria', 'M'], ['Deshacer lo último', 'Z'], ['Guardar y cerrar la lista', '⌘ ↵'],
     ['Pasar al siguiente libro de hoy', '←', '→'], ['Moverse por una pila', '↑', '↓'], ['Marcar o desmarcar', 'espacio'], ['Marcar varias seguidas', '⇧ clic'], ['Marcar todas o ninguna', 'A'],
     ['Abrir la página', '↵'], ['Ya está', 'E'], ['Posponer, vuelve en 3 días', 'P'], ['Traer a hoy', 'H'], ['Archivar', 'S'], ['Volver a pendientes', 'V'],
     ['Buscar en lo guardado', '/'],
@@ -42,9 +48,10 @@ function Shortcuts({ dialog }) {
   );
 }
 
-function App({ first }) {
+function App({ first, firstMemory }) {
+  const [memory, setMemory] = useState(firstMemory);
   const [state, setState] = useState(first);
-  const [route, setRoute] = useState(() => routeFrom(first));
+  const [route, setRoute] = useState(() => routeFrom(first, Boolean(firstMemory.notice || firstMemory.report)));
   const [ai, setAi] = useState({ summarizer: 'unavailable', model: 'unavailable' });
   const [progress, setProgress] = useState(null);
   const [toast, setToast] = useState(null);
@@ -55,6 +62,8 @@ function App({ first }) {
   const spoke = useRef(false);
   const { shortcuts } = state.settings;
   const ready = isReady(ai);
+  // Short of memory they would take too long: the page keeps its own description.
+  const summaries = ready && !short(memory);
 
   const say = useCallback((text, undo, time = undo ? UNDO_TIME : 6000) => {
     clearTimeout(timer.current);
@@ -69,6 +78,8 @@ function App({ first }) {
     return null;
   }, [say]);
   const summarize = useCallback(async () => {
+    // Chrome's model needs a lot of memory: it waits until there is enough.
+    if (short(await loadMemory())) return;
     if (await summarizePending(load)) send({ type: 'sync' });
   }, []);
 
@@ -86,6 +97,13 @@ function App({ first }) {
 
   useEffect(() => {
     const change = async (changes, area) => {
+      if (area === 'session' && changes.memory) {
+        const { oldValue, newValue } = changes.memory;
+        setMemory({ ...emptyMemory(), ...newValue });
+        // Enough memory again, or nobody watching it any more.
+        const free = ({ state, error } = {}) => state === 'calm' || LASTING.includes(error);
+        if (oldValue && !free(oldValue) && free(newValue)) summarize();
+      }
       if (area !== 'local' || !changes.state) return;
       const next = await load();
       setState(next);
@@ -103,6 +121,7 @@ function App({ first }) {
       if (reply?.value && !spoke.current) say('Todavía puedes deshacer lo último.', reply.value.token, reply.value.left);
     });
     send({ type: 'opened' }).then(summarize);
+    send({ type: 'memory' });
     summarize();
     return () => {
       chrome.storage.onChanged.removeListener(change);
@@ -127,9 +146,12 @@ function App({ first }) {
   };
   const close = async (chosen, keep) => {
     const reply = await ask({
-      type: 'close', waitForSummary: ready, keep: keep.map((c) => c.key),
+      type: 'close', waitForSummary: summaries, keep: keep.map((c) => c.key),
       approved: chosen.map(({ key, tabIds }) => ({ key, tabIds })),
     });
+    await closed(reply);
+  };
+  const closed = async (reply) => {
     if (!reply) return;
     const { closed, kept, handled, undo: token } = reply.value;
     const parts = [];
@@ -157,7 +179,7 @@ function App({ first }) {
 
   useKeys({
     1: () => go('hoy'), 2: () => go('cerrar'), 3: () => (popup ? null : go('guardadas')), 4: () => (popup ? null : go('ajustes')),
-    z: undo, '?': () => !popup && dialog.current.showModal(),
+    m: () => go('memoria'), z: undo, '?': () => !popup && dialog.current.showModal(),
   }, shortcuts);
 
   const pending = [...state.candidates, ...Object.values(state.items)].filter((entry) => entry.ai === 'pending').length;
@@ -175,8 +197,13 @@ function App({ first }) {
           : <button type="button" class="word" onClick={startAi}>Activar resúmenes</button>}</div>
     );
   } else if (ready && pending && route === 'cerrar') {
-    notice = <p class="notice loading">{pending === 1 ? 'Falta 1 resumen.' : `Faltan ${pending} resúmenes.`}</p>;
+    notice = <p class="notice loading">{pending === 1 ? 'Falta 1 resumen.' : `Faltan ${pending} resúmenes.`}{short(memory) && ' Seguirán cuando el Mac tenga memoria.'}</p>;
   }
+
+  // The tab strip tells it too, without taking the owner anywhere.
+  useEffect(() => {
+    document.title = memory.notice ? 'Tu Mac va justo de memoria' : memory.report ? 'Se durmieron pestañas' : 'Pestañas';
+  }, [memory.notice, memory.report]);
 
   // The lamp goes off when nothing is left for today.
   const night = route === 'hoy' && !openToday(state, Date.now()).length;
@@ -189,7 +216,7 @@ function App({ first }) {
     area.current.style.bottom = `${table ? Math.max(0, innerHeight - table.top) : 0}px`;
   });
 
-  const shared = { state, shortcuts, popup, ready, notice };
+  const shared = { state, memory, go, shortcuts, popup, ready, notice };
   const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
   return (
     <>
@@ -208,10 +235,13 @@ function App({ first }) {
           : <Button quiet keys={shortcuts && '?'} onPress={() => dialog.current.showModal()}>Atajos</Button>}
       </header>
       <main ref={main} tabIndex={-1}>
+        {memory.report && <SleepReport memory={memory} ask={ask} />}
+        {route !== 'memoria' && memory.notice > 0 && <MemoryNotice memory={memory} ask={ask} say={say} closed={closed} summaries={summaries} go={go} />}
         {route !== 'ajustes' && hostFails(state) && <HostProblem state={state} sync={sync} band />}
-        {route === 'hoy' && <Today {...shared} act={act} go={go} />}
+        {route === 'hoy' && <Today {...shared} act={act} />}
         {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep }).then(async () => setState(await load()))} scan={() => ask({ type: 'scan' }).then(summarize)} />}
         {route === 'guardadas' && <Saved {...shared} act={act} />}
+        {route === 'memoria' && <Memory {...shared} summaries={summaries} ask={ask} say={say} closed={closed} />}
         {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} sync={sync} />}
       </main>
       <div class={`toast-area${route === 'guardadas' ? ' left' : ''}`} role="status" ref={area}>
@@ -225,7 +255,7 @@ function App({ first }) {
   );
 }
 
-load().then((state) => {
-  render(<App first={state} />, document.body);
+Promise.all([load(), loadMemory()]).then(([state, memory]) => {
+  render(<App first={state} firstMemory={memory} />, document.body);
   performance.mark('ready');
 });

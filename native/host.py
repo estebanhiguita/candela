@@ -10,6 +10,7 @@ import json
 import struct
 import sys
 
+import mac_memory
 import note_store
 
 PROTOCOL = 1
@@ -43,6 +44,9 @@ def handle(folder, extension, argv, stream):
     if len(argv) < 2 or argv[1] != "chrome-extension://%s/" % extension:
         raise note_store.NoteError("forbidden")
     message = read_message(stream)
+    if message.get("type") == "memory":
+        # Never opens the folder: it must work even if macOS denies it.
+        return {"ok": True, "memory": mac_memory.read()}
     if message.get("type") == "ping":
         with note_store.Folder(folder):
             return {"ok": True}

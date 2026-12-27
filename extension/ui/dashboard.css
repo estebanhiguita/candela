@@ -172,6 +172,7 @@ input[type=checkbox]:not(.book *):checked::before { content: ""; position: absol
 /* Obsidian does not get the notes: lamplight across the whole screen. */
 .problem { display: grid; gap: 4px; }
 .problem > div { display: grid; gap: 4px; max-width: 74ch; overflow-wrap: anywhere; }
+.problem > .acts { display: flex; max-width: none; margin: 0; gap: 0 26px; }
 .band { background: #ffd23f; color: #3d0a1c; --focus: #3d0a1c; margin-top: 20px; padding: 14px var(--edge) 10px; }
 
 /* What just happened. It stands on the table, by the lamp, so its buttons stay in reach. */
@@ -204,6 +205,7 @@ kbd { font: inherit; font-weight: 700; }
 .popup .books { padding-top: 32px; }
 .popup .foot { padding-block: 14px; }
 .popup .foot-act { flex-wrap: nowrap; gap: 16px; }
+.popup .foot-act:has(.quiet) { flex-wrap: wrap; gap: 0 16px; }
 .popup .tools { margin-top: 6px; gap: 0 18px; }
 .popup .choice { gap: 0 16px; }
 .popup .band { margin-top: 14px; }
@@ -231,6 +233,7 @@ kbd { font: inherit; font-weight: 700; }
   .say { padding-top: 26px; }
   html:not(.popup) .acts .go { margin-right: 40%; }
 }
+@media (max-width: 400px) { html:not(.popup) nav { font-size: 14px; gap: 4px; } nav .count, .dot { margin-left: 3px; } }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }
 }

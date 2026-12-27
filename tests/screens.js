@@ -134,6 +134,26 @@ function audit() {
   return problems;
 }
 
+/** Runs in the worker: invented readings instead of the local program, and tabs that could sleep. */
+function fakeMemory({ pages, now, kind }) {
+  const GB = 2 ** 30;
+  const MINUTE = 60_000;
+  const reading = { at: now, swap: 0, total: 36 * GB };
+  const has = (available) => ({ ...reading, available: available * GB });
+  const [level, available, swap] = { calm: [1, 14.2, 0], tight: [2, 4.1, 1.8], limit: [4, 1.6, 5.3] }[kind] ?? [];
+  const memory = {
+    state: level ? kind : 'unknown', error: level ? '' : kind, calmSince: 0, quietUntil: 0, heard: {}, untold: false, notice: kind === 'tight' ? now : 0,
+    readings: level ? [{ ...has(available), level, swap: swap * GB }] : [],
+    report: kind === 'limit' ? { at: now, names: pages.slice(4, 10).map((p) => p[2]), before: has(1.1), after: has(3.4) } : null,
+    result: kind === 'calm' ? { at: now, did: 'sleep', count: 7, left: 0, before: has(9.6), after: has(14.2) } : null,
+  };
+  const idle = pages.map(([type, url, title, task, minutes], n) => ({
+    key: `i${n}`, tabIds: [n], url, title, task, kind: type, minutes: minutes ?? 0, seenAt: now - Math.max(1.5, 60 - n * 4) * 60 * MINUTE,
+    why: n === 3 ? 'unknown' : n === 7 ? 'used' : '', closable: n !== 3 && n !== 7,
+  }));
+  return chrome.storage.session.set({ memory, idle: { pages: idle, drafts: 2 } });
+}
+
 const context = await launch(path.join(temp, 'profile'), path.join(root, 'extension'));
 try {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
@@ -141,6 +161,16 @@ try {
   await until(() => context.pages().some((p) => p.url().startsWith(base)), 'dashboard');
   const page = context.pages().find((p) => p.url().startsWith(base));
   await until(() => worker.evaluate(async () => (await chrome.storage.local.get('state')).state?.host.at), 'first check');
+
+  // The worker would look at the real tabs and ask the program that is not there.
+  await page.addInitScript(() => {
+    if (location.protocol !== 'chrome-extension:') return;
+    const real = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (message) => {
+      if (message.type === 'memory') return { ok: true };
+      return message.type === 'idle' ? { ok: true, value: (await chrome.storage.session.get('idle')).idle } : real(message);
+    };
+  });
 
   const all = process.argv.find((arg) => arg.startsWith('--all='))?.slice(6);
   if (all) fs.mkdirSync(all, { recursive: true });
@@ -151,6 +181,7 @@ try {
     const tabId = await worker.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['TAB'] }))[0].tabId);
     await worker.evaluate(seed, { pages: options.pages ?? PAGES, day: DAY, tabId, options: { ...options, pages: null } });
     await page.goto('about:blank');
+    await worker.evaluate(fakeMemory, { pages: options.empty ? [] : options.pages ?? PAGES, now: Date.now(), kind: options.memory ?? 'calm' });
     await page.goto(`${base}${popup ? '?popup' : ''}${view ? `#${view}` : ''}`);
     await page.waitForSelector('main');
     // Opening asks the local program, which is not there; put back the invented answer.
@@ -186,6 +217,22 @@ try {
       await keep(`ajustes${at}`);
       await open('hoy', { ...size, night: true });
       await keep(`vacio${at}`);
+      await open('memoria', size);
+      await keep(`memoria${at}`);
+      await open('hoy', { ...size, memory: 'tight' });
+      await keep(`memoria-aviso${at}`);
+      await open('hoy', { ...size, memory: 'limit' });
+      await keep(`memoria-limite${at}`);
+      await open('memoria', { ...size, memory: 'tight' });
+      await check(`memoria-justo${at}`);
+      await open('memoria', { ...size, memory: 'old_program' });
+      await check(`memoria-programa${at}`);
+      await open('memoria', { ...size, empty: true });
+      await check(`memoria-vacia${at}`);
+      await open('memoria', { ...size, pages: [...HARD, ...many(57)] });
+      await check(`memoria-60${at}`);
+      await open('cerrar', { ...size, memory: 'tight', pages: HARD, host: { ok: false, error: 'no_access' } });
+      await check(`memoria-dos-avisos${at}`);
       const host = { ok: false, error: 'no_access' };
       await open('hoy', { ...size, host });
       await keep(`aviso${at}`);
@@ -243,6 +290,10 @@ try {
     await shot(`popup${end}`);
     await open('cerrar', { ...popup, keep: [2] });
     await shot(`popup-por-cerrar${end}`);
+    await open('', { ...popup, memory: 'tight' });
+    await shot(`popup-memoria${end}`);
+    await open('hoy', { ...popup, memory: 'limit' });
+    await check(`popup-memoria-limite${end}`);
     await open('hoy', { ...popup, night: true });
     await check(`popup-vacio${end}`);
     await open('hoy', { ...popup, pages: HARD });

@@ -4,10 +4,10 @@ import { load, update } from './store.js';
 const HOST = 'dev.pestanas.notes';
 const BATCH = 200;
 
-async function send(message) {
+async function send(message, timeout = 60_000) {
   let timer;
   const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timeout')), 60_000);
+    timer = setTimeout(() => reject(new Error('timeout')), timeout);
   });
   try {
     const call = chrome.runtime.sendNativeMessage(HOST, { protocol: 1, ...message });
@@ -20,6 +20,16 @@ async function send(message) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** How short of memory the Mac is. It does not need the notes, nor waits for them. */
+export async function readMemory() {
+  const reply = await send({ type: 'memory' }, 10_000);
+  // Up to version 1.3 the program does not know this request.
+  if (!reply.ok) return { ok: false, error: reply.error === 'bad_request' ? 'old_program' : reply.error };
+  const { level, swap, available, total } = reply.memory ?? {};
+  const sound = [1, 2, 4].includes(level) && [swap, available, total].every((n) => Number.isFinite(n) && n >= 0) && total > 0;
+  return sound ? { ok: true, memory: { level, swap, available, total } } : { ok: false, error: 'internal' };
 }
 
 /** Bring the note and the saved pages together. What fails stays waiting. */

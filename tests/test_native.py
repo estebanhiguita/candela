@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NATIVE = os.path.join(ROOT, "native")
 sys.path.insert(0, NATIVE)
 import install  # noqa: E402
+import mac_memory  # noqa: E402
 import note_store as ns  # noqa: E402
 
 
@@ -347,6 +348,55 @@ class HostTest(NotesCase):
         reply = self.call({"protocol": 1, "type": "sync", "items": [item()]})
         self.assertTrue(reply["ok"])
         self.assertIn(ident(1), self.text())
+
+    def test_memory_is_read_even_without_access_to_the_folder(self):
+        os.chmod(self.folder, 0)
+        self.addCleanup(os.chmod, self.folder, 0o700)
+        reply = self.call({"protocol": 1, "type": "memory", "items": ["$(id)"], "name": "hw.memsize"})
+        self.assertTrue(reply["ok"], reply)
+        memory = reply["memory"]
+        self.assertEqual(sorted(memory), ["available", "level", "swap", "total"])
+        self.assertIn(memory["level"], (1, 2, 4))
+        shown = subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.memsize"], text=True)
+        self.assertEqual(memory["total"], int(shown))
+        self.assertTrue(0 < memory["available"] < memory["total"])
+        self.assertGreaterEqual(memory["swap"], 0)
+        self.assertEqual(self.call({"protocol": 1, "type": "memory"}, "chrome-extension://%s/" % ("a" * 32))["error"], "forbidden")
+
+    def test_memory_that_cannot_be_read_is_an_error_and_not_a_number(self):
+        with mock.patch.object(mac_memory, "_sysctl", lambda *_: (3,)):
+            with self.assertRaises(ns.NoteError):
+                mac_memory.read()
+
+    def test_version_1_3_is_upgraded_in_place(self):
+        old = os.path.join(self.vault, "old")
+        os.makedirs(os.path.join(old, "native"))
+        os.makedirs(os.path.join(old, "extension"))
+        for name in ("native/host.py", "native/install.py", "native/install.command", "native/launcher.c",
+                     "native/note_store.py", "extension/manifest.json"):
+            shown = subprocess.run(["git", "-C", ROOT, "show", "7fdbf87:" + name], capture_output=True)
+            if shown.returncode:
+                self.skipTest("version 1.3.0 is not in this copy")
+            with open(os.path.join(old, name), "wb") as handle:
+                handle.write(shown.stdout)
+            os.chmod(os.path.join(old, name), 0o755)
+        self.install("--uninstall")
+        subprocess.run([os.path.join(old, "native", "install.command"), "--browser-dir", self.browser, "--app-dir", self.app,
+                        "--vault", self.vault, "--folder", "Pestañas"], check=True, capture_output=True)
+        registration = os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")
+        with open(registration) as handle:
+            self.manifest = json.load(handle)
+        before = self.manifest["path"]
+        self.call({"protocol": 1, "type": "sync", "items": [item()]})
+        self.assertEqual(self.call({"protocol": 1, "type": "memory"})["error"], "bad_request")
+        self.assertIn("Listo", self.install(typed="\n").stdout)
+        with open(registration) as handle:
+            self.manifest = json.load(handle)
+        self.assertNotEqual(self.manifest["path"], before)
+        self.assertFalse(os.path.exists(before))
+        self.assertTrue(self.call({"protocol": 1, "type": "memory"})["ok"])
+        self.assertEqual(self.call({"protocol": 1, "type": "sync", "items": [item(base=OPEN)]})["results"][0]["status"], "ok")
+        self.assertEqual(self.text().count(ident(1)), 1)
 
     def test_other_extension_is_refused(self):
         reply = self.call({"protocol": 1, "type": "ping"}, "chrome-extension://%s/" % ("a" * 32))

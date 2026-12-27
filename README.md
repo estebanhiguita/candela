@@ -3,7 +3,8 @@
 A personal Chrome extension for people who leave tabs open "to read later". It
 collects the ones you have not looked at for three days, summarizes them on your
 Mac, closes them when you say so, and proposes up to three each morning. Tasks
-are kept in an Obsidian note. The interface and the notes are in Spanish.
+are kept in an Obsidian note. It also notices when the Mac runs short of memory
+and puts forgotten tabs to sleep before it stalls. The interface and the notes are in Spanish.
 
 Each page is a book on a bedside table: its colour is what to do with it (red do,
 blue read, green look up) and its thickness is the reading time.
@@ -14,6 +15,10 @@ blue read, green look up) and its thickness is the reading time.
 |---|---|
 | ![Review list](docs/screenshots/por-cerrar.png) | ![Saved pages](docs/screenshots/guardadas-oscuro.png) |
 
+| Memoria | The notice, dark |
+|---|---|
+| ![Memory of the Mac](docs/screenshots/memoria.png) | ![Notice when memory runs short](docs/screenshots/memoria-aviso-oscuro.png) |
+
 ## Install
 
 Needs macOS and Chrome 138 or later. There is no build step.
@@ -22,7 +27,7 @@ Needs macOS and Chrome 138 or later. There is no build step.
 2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load
    unpacked** and select the `extension` folder. Repeat in each Chrome profile
    where you want it.
-3. Optional, for Obsidian: double-click `native/install.command`. It asks for
+3. Optional, for Obsidian and for watching the memory: double-click `native/install.command`. It asks for
    your vault and for a folder inside it, such as `Pestañas` or
    `Personal/Pestañas`. The parent folder must exist. It needs Apple's command
    line tools (`xcode-select --install`). If the vault is in iCloud, Documents or
@@ -31,7 +36,8 @@ Needs macOS and Chrome 138 or later. There is no build step.
 5. If **Activar resúmenes** appears, press it once. Chrome then downloads its
    model.
 
-Without step 3 everything else works, and what should be written waits. If the
+Without step 3 everything else works: what should be written waits, and tabs can
+still be put to sleep by hand, but the memory is not watched. If the
 notes stop reaching Obsidian, every section says so and what to do.
 
 To update, replace the files, reload the extension and run the installer again;
@@ -63,10 +69,41 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   every half hour and whenever you open the extension.
 - **Not piling up:** what you ignore for 30 days is archived, never deleted.
 
+## Memory
+
+The local program asks macOS how short of memory it is; the number of tabs does
+not matter. It looks every 3 minutes when calm and every 30 seconds when something
+moves.
+
+- **Short** (two warnings in a row, or swap growing by 1 GB over three readings in
+  a row): one notice in the extension, with a mark on its icon. It proposes the
+  tabs unused for longest, to put to sleep or to save and close. Once dismissed it
+  stays away for two hours, or until the Mac has been calm for five minutes.
+- **At the limit** (three critical readings in a row): puts tabs to sleep by
+  itself, oldest first and three at a time, looks again after each batch and stops
+  as soon as the pressure drops. It never closes any, and tells you which ones.
+  This can be turned off in **Ajustes**.
+- **Sleeping** means that the tab stays in its place and loads again when opened.
+- **Never put to sleep:** visible, pinned or playing tabs, those used in the last
+  hour, those with something written, private sites and those that another
+  extension protects. Pages that could not be checked, or that may use the
+  microphone, the camera or notifications, are only suggested and start unticked.
+- **Not detected:** work that a page keeps outside its text fields, such as a
+  drawing, and uploads or USB devices in use.
+- **Result:** the memory available in the whole Mac before and after, which other
+  programs also move. Chrome does not tell how much each tab uses, so no such
+  number is shown. A change under 3% is reported as none.
+
+While memory is short, pages are saved with their own description, because Chrome's
+model for summaries needs a lot of it. It complements Chrome's own Memory Saver, in `chrome://settings/performance`.
+Extensions can neither read nor change that setting. `chrome.tabs.discard()` does
+not have its protections: in Chromium 161 it unloaded pinned and protected tabs and
+half-filled forms, and lost what was written in rich editors and password fields.
+
 ## Keyboard
 
 Press `?` in the extension to see every shortcut. The main ones: `1` to `4`
-change section, arrows move through a list, space unticks a page, `⌘↵` saves and
+change section, `M` opens the memory, arrows move through a list, space unticks a page, `⌘↵` saves and
 closes the list, `E`, `P` and `S` finish, postpone or archive a page, `H` brings it to today, `Z` undoes
 and `/` searches. Single-letter shortcuts can be turned off in **Ajustes**.
 
@@ -77,8 +114,8 @@ and `/` searches. Single-letter shortcuts can be turned off in **Ajustes**.
 | Read and change data on all websites | To see the address, title and last visit of tabs, check for unsaved writing and read the text to summarize. Nothing in the page is changed. Private sites on your list are never read. |
 | `scripting` | To run that check inside the page. |
 | `storage` | To keep saved pages and settings in this Chrome profile. |
-| `alarms` | To check every half hour and once each morning. |
-| `nativeMessaging` | To talk to the optional local program that writes the notes. |
+| `alarms` | To check every half hour and once each morning, and the memory every few minutes. |
+| `nativeMessaging` | To talk to the optional local program that writes the notes and reads the memory of the Mac. |
 
 It does not ask for history, bookmarks, downloads or notifications.
 
@@ -100,7 +137,8 @@ It does not ask for history, bookmarks, downloads or notifications.
 - Obvious session tokens are removed from saved addresses. An unusual one may
   remain.
 - The local program opens no ports, only answers this extension, and only uses
-  the two notes in the chosen folder. It is built on your Mac, in
+  the two notes in the chosen folder. The other thing it does is to read four numbers
+  about memory from macOS. It is built on your Mac, in
   `~/Library/Application Support/Pestanas Chrome`.
 - macOS never asks about Apple's own Python, it just refuses iCloud folders. So
   Chrome starts a small signed program, built from `native/launcher.c`, which runs
@@ -124,7 +162,7 @@ and marked "Sin resumen".
 npm test                # rules, note writer and local program
 npm install             # for the interface and the browser tests
 npm run build           # rebuilds extension/ui/dashboard.js after editing ui/
-npm run test:browser    # separate Chromium, temporary profile and vault
+npm run test:browser    # separate Chromium, temporary profile and vault, invented memory readings
 npm run screens         # pictures, plus contrast, overflow and style checks; add -- --gif
 node ui/icons.js        # redraws the icons from docs/icon.svg
 ```

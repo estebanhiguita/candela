@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { waitingForNote } from '../extension/lib/items.js';
 import { hostFails, HostProblem } from './host.jsx';
 import { Button, plural } from './kit.jsx';
+import { MemoryLine } from './memory.jsx';
 
 const IDLE = {
   not_checked: 'Todavía no se ha comprobado la conexión.',
@@ -11,7 +12,7 @@ const IDLE = {
   busy: 'La nota se está editando. Se intentará de nuevo.',
 };
 
-export function Settings({ state, ask, say, sync, ready, notice }) {
+export function Settings({ state, ask, say, sync, ready, notice, memory, go }) {
   const { host, settings } = state;
   const [form, setForm] = useState(null);
   const values = form ?? { ...settings, sensitive: settings.sensitive.join('\n') };
@@ -25,6 +26,7 @@ export function Settings({ state, ask, say, sync, ready, notice }) {
     const reply = await ask({ type: 'settings', settings: {
       staleDays: Number(values.staleDays), morningHour: Number(values.morningHour),
       sensitive: values.sensitive.split('\n'), shortcuts: values.shortcuts,
+      optimizer: values.optimizer, autoSleep: values.autoSleep,
     } });
     if (!reply) return;
     setForm(null);
@@ -44,6 +46,13 @@ export function Settings({ state, ask, say, sync, ready, notice }) {
                 <Button onPress={sync}>Comprobar ahora</Button>
               </>
             )}
+          </div>
+        </section>
+        <section class="field">
+          <h2>Memoria del Mac</h2>
+          <div>
+            <MemoryLine memory={memory} />
+            <Button onPress={() => go('memoria')}>Ver la memoria</Button>
           </div>
         </section>
         <section class="field">
@@ -68,7 +77,18 @@ export function Settings({ state, ask, say, sync, ready, notice }) {
             <div><input id="keys" type="checkbox" checked={values.shortcuts} onChange={set('shortcuts')} /></div>
           </div>
           <div class="field">
-            <label for="sites">Sitios que nunca se leen ni se cierran</label>
+            <label for="optimizer">Avisar cuando falte memoria</label>
+            <div><input id="optimizer" type="checkbox" checked={values.optimizer} onChange={set('optimizer')} /></div>
+          </div>
+          <div class="field">
+            <label for="sleep">Dormir pestañas sin preguntar</label>
+            <div>
+              <input id="sleep" type="checkbox" checked={values.autoSleep && values.optimizer} disabled={!values.optimizer} aria-describedby="sleep-help" onChange={set('autoSleep')} />
+              <p id="sleep-help">Solo si el Mac llega al límite. Nunca cierra ninguna, ni toca las fijadas, las que suenan o las que tienen algo escrito.</p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sites">Sitios que nunca se leen, se duermen ni se cierran</label>
             <div>
               <textarea id="sites" spellcheck={false} aria-describedby="sites-help" value={values.sensitive} onInput={set('sensitive')} />
               <p id="sites-help">Uno por línea. Un dominio incluye todo lo que cuelga de él; el asterisco reemplaza cualquier texto.</p>

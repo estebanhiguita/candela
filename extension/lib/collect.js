@@ -6,7 +6,7 @@ import { load, update } from './store.js';
 import { guess, oneLine } from './text.js';
 import { cleanUrl, hostOf, urlKey, wasTrimmed } from './url.js';
 
-const PROBE = 'probe:';
+export const PROBE = 'probe:';
 const CLOSE_WAIT = 5000;
 
 /** Reading tabs, closing them and forgetting them never overlap. */
@@ -25,7 +25,7 @@ export function markSeen(ids) {
   });
 }
 
-async function groupByUrl(tabs) {
+export async function groupByUrl(tabs) {
   const groups = new Map();
   for (const tab of tabs) {
     const key = await urlKey(tab.url);
@@ -35,7 +35,7 @@ async function groupByUrl(tabs) {
   return groups;
 }
 
-const isFresh = (record, tabs, seen, now) =>
+export const isFresh = (record, tabs, seen, now) =>
   Boolean(record) && tabs.every((tab) => lastSeen(tab, seen, now) <= record.at);
 
 /**
@@ -50,7 +50,7 @@ export function probeTabs(filter = () => true) {
   });
 }
 
-async function readTabs(tabs, settings) {
+export async function readTabs(tabs, settings) {
   const seen = await getSeen();
   const groups = [...(await groupByUrl(tabs.filter((tab) => isReadable(tab, settings))))];
   const stored = await chrome.storage.local.get(groups.map(([key]) => PROBE + key));
@@ -97,7 +97,7 @@ async function pruneProbes(tabs, settings, wait = DAY) {
   return old;
 }
 
-async function toCandidate(key, tabs, page, seenAt) {
+export async function toCandidate(key, tabs, page, seenAt) {
   const url = cleanUrl(tabs[0].url);
   // Chrome fills a missing tab title with the address, which may carry a token.
   const title = oneLine(page.title, 200) || hostOf(url);
@@ -162,12 +162,13 @@ async function stillClosable(id, key, settings) {
 /**
  * Save and close what the owner approved. `approved` lists the exact tabs that
  * were on screen, so anything found later is never closed. `keep` lists what was
- * on screen and stays open.
+ * on screen and stays open. `other` replaces the list of forgotten pages, and
+ * adapts how long a tab must have been unused.
  */
-export const saveAndClose = (approved, keep, waitForSummary) =>
-  exclusive(() => closeApproved(approved, keep, waitForSummary));
+export const saveAndClose = (approved, keep, waitForSummary, other) =>
+  exclusive(() => closeApproved(approved, keep, waitForSummary, other));
 
-async function closeApproved(approved, keep, waitForSummary) {
+async function closeApproved(approved, keep, waitForSummary, other) {
   const outcome = { saved: 0, closed: 0, kept: 0, handled: 0 };
   // Unticked in another window after this list was drawn: that wins.
   const unticked = (await load()).candidates.filter((c) => c.keep).map((c) => c.key);
@@ -175,14 +176,15 @@ async function closeApproved(approved, keep, waitForSummary) {
   const record = { items: {}, tabs: [], kept: await dismiss([...keep, ...spared]) };
   for (const { key, tabIds } of approved) {
     const state = await load();
-    const candidate = state.candidates.find((entry) => entry.key === key && !entry.keep);
+    const settings = other ? other.adapt(state.settings) : state.settings;
+    const candidate = (other ?? state).candidates.find((entry) => entry.key === key && !spared.includes(key) && !entry.keep);
     // Another window already dealt with it.
     if (!candidate) {
       if (!spared.includes(key)) outcome.handled += tabIds.length;
       continue;
     }
     const ids = candidate.tabIds.filter((id) => tabIds.includes(id));
-    const checks = await Promise.all(ids.map((id) => stillClosable(id, key, state.settings)));
+    const checks = await Promise.all(ids.map((id) => stillClosable(id, key, settings)));
     const closable = ids.filter((_, at) => checks[at]);
     outcome.kept += tabIds.length - closable.length;
     if (!closable.length) {
@@ -201,7 +203,7 @@ async function closeApproved(approved, keep, waitForSummary) {
     outcome.saved += 1;
     for (const id of closable) {
       const tab = await chrome.tabs.get(id).catch(() => null);
-      const context = { seen: await getSeen(), now: Date.now(), settings: state.settings };
+      const context = { seen: await getSeen(), now: Date.now(), settings };
       if (!tab || (await urlKey(tab.url ?? '')) !== key || exclusion(tab, context)) {
         outcome.kept += 1;
         continue;

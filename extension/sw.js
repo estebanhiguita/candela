@@ -3,6 +3,9 @@ import {
 } from './lib/collect.js';
 import { act, archiveIgnored, dayOf, openToday, pickDaily, UNDO_TIME } from './lib/items.js';
 import { syncNotes } from './lib/native.js';
+import { closeIdle, findIdle } from './lib/idle.js';
+import { DISMISSED } from './lib/memory.js';
+import { changeMemory, closeNow, memoryNow, sleepNow, watch } from './lib/optimizer.js';
 import { DEFAULT_SETTINGS, normalizeSite } from './lib/rules.js';
 import { load, update } from './lib/store.js';
 import { forgetExpired, remember, undo, undoable } from './lib/undo.js';
@@ -22,11 +25,27 @@ async function showDashboard(active, view = 'hoy') {
 }
 
 async function refreshBadge() {
+  const { notice, report } = await memoryNow();
+  const urgent = Boolean(notice || report);
+  await chrome.action.setTitle({ title: urgent ? 'Pestañas: la memoria del Mac' : 'Pestañas' });
+  await chrome.action.setBadgeTextColor({ color: urgent ? '#3d0a1c' : '#ffffff' });
+  if (urgent) {
+    await chrome.action.setBadgeBackgroundColor({ color: '#ffd23f' });
+    await chrome.action.setBadgeText({ text: '!' });
+    return;
+  }
   const state = await load();
   const count = openToday(state, Date.now()).length + state.candidates.length;
   await chrome.action.setBadgeBackgroundColor({ color: '#7a1f33' });
   await chrome.action.setBadgeText({ text: count ? String(count) : '' });
 }
+
+/** Looks at the memory. What is new opens in the background, never over what the owner is doing. */
+const checkMemory = (options) => watch(async (news) => {
+  await refreshBadge();
+  const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
+  if (news && windows.length) await showDashboard(false, 'memoria');
+}, options).catch(() => {});
 
 /** Everything periodic. Runs every half hour and only does the daily part once a day. */
 function tick() {
@@ -75,6 +94,16 @@ async function onActivated({ tabId, windowId }) {
   await probeTabs((tab) => tab.url === left.url);
 }
 
+/** Keep what can be undone and prepare what comes after. */
+async function closed({ outcome, record }) {
+  // Doing nothing must not replace what can still be undone.
+  if (!record.tabs.length && !record.kept.length && !Object.keys(record.items).length) return { ...outcome, undo: null };
+  const token = await remember(record);
+  // If the worker stops before this, the next periodic check does it.
+  setTimeout(() => forgetExpired().then(syncNotes).then(refreshBadge), UNDO_TIME + 2500);
+  return { ...outcome, undo: token };
+}
+
 const handlers = {
   scan: () => scan(),
   async opened() {
@@ -85,14 +114,20 @@ const handlers = {
   choose: ({ keys, keep }) => choose(keys, keep === true),
   show: ({ view }) => showDashboard(true, view),
   async close({ approved, keep, waitForSummary }) {
-    const { outcome, record } = await saveAndClose(approved, keep, waitForSummary === true);
-    // Doing nothing must not replace what can still be undone.
-    if (!record.tabs.length && !record.kept.length && !Object.keys(record.items).length) return { ...outcome, undo: null };
-    const token = await remember(record);
-    // If the worker stops before this, the next periodic check does it.
-    setTimeout(() => forgetExpired().then(syncNotes).then(refreshBadge), UNDO_TIME + 2500);
-    return { ...outcome, undo: token };
+    return closed(await saveAndClose(approved, keep, waitForSummary === true));
   },
+  memory: () => checkMemory(),
+  idle: async () => findIdle((await memoryNow()).heard),
+  sleep: ({ tabs }) => sleepNow(tabs),
+  async closeIdle({ approved, waitForSummary }) {
+    const done = await new Promise((answer, fail) => {
+      closeNow((heard) => closeIdle(approved, waitForSummary === true, heard), answer).then(refreshBadge, fail);
+    });
+    return closed(done);
+  },
+  quiet: ({ what }) => changeMemory((memory) => (what === 'report'
+    ? { ...memory, report: null } : { ...memory, notice: 0, quietUntil: Date.now() + DISMISSED })),
+  chromeMemory: () => chrome.tabs.create({ url: 'chrome://settings/performance' }).then(() => {}),
   undoable: () => undoable(),
   async undo({ token }) {
     const opened = await undo(token);
@@ -124,9 +159,12 @@ const handlers = {
         morningHour: Math.min(23, Math.max(0, Math.round(settings.morningHour) || 0)),
         sensitive: [...new Set(sensitive)],
         shortcuts: settings.shortcuts !== false,
+        optimizer: settings.optimizer !== false,
+        autoSleep: settings.autoSleep !== false,
       };
     });
     await forgetSensitive();
+    checkMemory();
   },
 };
 
@@ -149,10 +187,15 @@ chrome.tabs.onRemoved.addListener((id) => navigator.locks.request('seen', async 
   await chrome.storage.session.set({ seen });
 }));
 chrome.tabs.onReplaced.addListener(renameTab);
-chrome.alarms.onAlarm.addListener(() => tick());
-chrome.runtime.onStartup.addListener(() => tick());
+chrome.alarms.onAlarm.addListener(async ({ name }) => {
+  if (name === 'tick') await tick();
+  // Looks never pile up behind a long one.
+  await checkMemory({ ifAvailable: true });
+});
+chrome.runtime.onStartup.addListener(() => tick().then(() => checkMemory()));
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === 'install') await showDashboard(true);
   await tick();
+  await checkMemory();
 });
 chrome.alarms.get('tick').then((alarm) => alarm ?? chrome.alarms.create('tick', { periodInMinutes: 30 }));

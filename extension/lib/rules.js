@@ -10,7 +10,7 @@ export const DEFAULT_SENSITIVE = [
   '*salud*', '*health*', '*clinic*', '*hospital*', '*medic*', '*doctor*', 'eps*', '*.eps*',
 ];
 
-export const DEFAULT_SETTINGS = { staleDays: 3, morningHour: 8, sensitive: DEFAULT_SENSITIVE, shortcuts: true };
+export const DEFAULT_SETTINGS = { staleDays: 3, morningHour: 8, sensitive: DEFAULT_SENSITIVE, shortcuts: true, optimizer: true, autoSleep: true };
 
 /** One entry as typed by the owner, or null when it cannot match any site. */
 export function normalizeSite(entry) {
