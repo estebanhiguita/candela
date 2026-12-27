@@ -85,7 +85,7 @@ function audit() {
   const problems = [];
   for (const el of document.querySelectorAll('body *')) {
     const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
-    if (!text || !el.checkVisibility({ visibilityProperty: true }) || el.closest('.sr, :disabled, [aria-hidden=true]')) continue;
+    if (!text || !el.checkVisibility({ visibilityProperty: true }) || el.closest('.sr, :disabled, [aria-disabled], [aria-hidden=true]')) continue;
     const back = backdrop(el);
     const style = getComputedStyle(el);
     let front = rgb(style.color, back);

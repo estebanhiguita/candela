@@ -4,7 +4,7 @@ import { probe } from './probe.js';
 import { DAY, exclusion, isReadable, isSensitive, lastSeen } from './rules.js';
 import { load, update } from './store.js';
 import { guess, oneLine } from './text.js';
-import { cleanUrl, urlKey, wasTrimmed } from './url.js';
+import { cleanUrl, hostOf, urlKey, wasTrimmed } from './url.js';
 
 const PROBE = 'probe:';
 const CLOSE_WAIT = 5000;
@@ -99,7 +99,8 @@ async function pruneProbes(tabs, settings, wait = DAY) {
 
 async function toCandidate(key, tabs, page, seenAt) {
   const url = cleanUrl(tabs[0].url);
-  const title = oneLine(page.title || tabs[0].title, 200) || 'Sin título';
+  // Chrome fills a missing tab title with the address, which may carry a token.
+  const title = oneLine(page.title, 200) || hostOf(url);
   return {
     key, cleanKey: await urlKey(url), trimmed: wasTrimmed(tabs[0].url), url, title, tabIds: tabs.map((tab) => tab.id), seenAt, words: page.words, text: page.text,
     summary: oneLine(page.description, 280), noSummary: true, ai: 'pending',
@@ -168,11 +169,16 @@ export const saveAndClose = (approved, keep, waitForSummary) =>
 
 async function closeApproved(approved, keep, waitForSummary) {
   const outcome = { saved: 0, closed: 0, kept: 0 };
-  const record = { items: {}, tabs: [], kept: await dismiss(keep) };
+  // Unticked in another window after this list was drawn: that wins.
+  const unticked = (await load()).candidates.filter((c) => c.keep).map((c) => c.key);
+  const spared = approved.map(({ key }) => key).filter((key) => unticked.includes(key));
+  const record = { items: {}, tabs: [], kept: await dismiss([...keep, ...spared]) };
   for (const { key, tabIds } of approved) {
     const state = await load();
     const candidate = state.candidates.find((entry) => entry.key === key && !entry.keep);
-    const ids = (candidate?.tabIds ?? []).filter((id) => tabIds.includes(id));
+    // Another window already dealt with it.
+    if (!candidate) continue;
+    const ids = candidate.tabIds.filter((id) => tabIds.includes(id));
     const checks = await Promise.all(ids.map((id) => stillClosable(id, key, state.settings)));
     const closable = ids.filter((_, at) => checks[at]);
     outcome.kept += tabIds.length - closable.length;
@@ -181,14 +187,14 @@ async function closeApproved(approved, keep, waitForSummary) {
       continue;
     }
     // Leaves the list and enters the saved pages in one write.
-    const { item, before } = await update((s) => {
+    const { item, change } = await update((s) => {
       const current = s.candidates.find((entry) => entry.key === key) ?? candidate;
       s.candidates = s.candidates.filter((entry) => entry.key !== key);
       return saveCandidate(s, current, Date.now(), waitForSummary);
     });
     if ((await load()).items[item.id]?.url !== candidate.url) throw new Error('not saved');
     // The first copy is the one from before this operation.
-    if (!(item.id in record.items)) record.items[item.id] = before;
+    record.items[item.id] = { ...change, before: record.items[item.id]?.before ?? change.before };
     outcome.saved += 1;
     for (const id of closable) {
       const tab = await chrome.tabs.get(id).catch(() => null);
@@ -197,10 +203,9 @@ async function closeApproved(approved, keep, waitForSummary) {
         outcome.kept += 1;
         continue;
       }
-      if (await closeTab(id)) {
-        outcome.closed += 1;
-        record.tabs.push({ url: tab.url, windowId: tab.windowId, index: tab.index });
-      } else outcome.kept += 1;
+      record.tabs.push({ id, url: tab.url, windowId: tab.windowId, index: tab.index });
+      if (await closeTab(id)) outcome.closed += 1;
+      else outcome.kept += 1;
     }
   }
   await update((s) => {

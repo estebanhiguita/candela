@@ -48,7 +48,7 @@ export function saveCandidate(state, candidate, now, waitForSummary) {
   // Not written to the note until the decision is final.
   item.holdUntil = now + 60_000;
   state.items[item.id] = item;
-  return { item, before };
+  return { item, change: { before, after: snapshot(item) } };
 }
 
 /** What a decision can change, to be able to take it back. */
@@ -75,7 +75,7 @@ export function act(state, id, action, now) {
     }
   } else if (action !== 'open') return null;
   if (action !== 'open') state.daily.ids = state.daily.ids.filter((other) => other !== id);
-  return { item, before };
+  return { item, change: { before, after: snapshot(item) } };
 }
 
 /** Ignored means proposed and left without an answer, not merely waiting its turn. */
@@ -87,6 +87,12 @@ export function archiveIgnored(state, now) {
   }
 }
 
+/** The pages of today that still wait for a decision. */
+export function openToday(state, now) {
+  return state.daily.ids.map((id) => state.items[id])
+    .filter((item) => item && isPending(item) && item.snoozeUntil <= now);
+}
+
 /** Up to three pages for today, giving every one its turn. Fixed until tomorrow. */
 export function pickDaily(state, now) {
   const today = dayOf(now, state.settings.morningHour);
@@ -94,7 +100,7 @@ export function pickDaily(state, now) {
   const due = (item) => (item.snoozeUntil ? 0 : 1);
   const rank = { hacer: 0, consultar: 1, leer: 2 };
   const chosen = Object.values(state.items)
-    .filter((item) => isPending(item) && item.snoozeUntil <= now)
+    .filter((item) => isPending(item) && item.snoozeUntil <= now && !(item.holdUntil > now))
     .sort((a, b) => due(a) - due(b) || a.proposedAt - b.proposedAt || rank[a.kind] - rank[b.kind] || a.createdAt - b.createdAt)
     .slice(0, DAILY);
   for (const item of chosen) Object.assign(item, { proposedAt: now, shownAt: item.shownAt || now, snoozeUntil: 0 });

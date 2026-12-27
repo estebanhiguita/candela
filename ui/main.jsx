@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
-import { isPending, UNDO_TIME } from '../extension/lib/items.js';
+import { openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
 import { Button, plural, useKeys } from './kit.jsx';
 import { Review } from './review.jsx';
@@ -14,10 +14,6 @@ const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', ajuste
 document.documentElement.classList.toggle('popup', popup);
 
 const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
-const todayCount = (state) => state.daily.ids.filter((id) => {
-  const item = state.items[id];
-  return item && isPending(item) && item.snoozeUntil <= Date.now();
-}).length;
 
 function routeFrom(state) {
   const name = location.hash.slice(1);
@@ -56,10 +52,10 @@ function App({ first }) {
   const { shortcuts } = state.settings;
   const ready = isReady(ai);
 
-  const say = useCallback((text, undo) => {
+  const say = useCallback((text, undo, time = undo ? UNDO_TIME : 6000) => {
     clearTimeout(timer.current);
     setToast({ text, undo });
-    timer.current = setTimeout(setToast, undo ? UNDO_TIME : 6000, null);
+    timer.current = setTimeout(setToast, time, null);
   }, []);
   const ask = useCallback(async (message) => {
     const reply = await send(message);
@@ -92,6 +88,10 @@ function App({ first }) {
     chrome.storage.onChanged.addListener(change);
     addEventListener('hashchange', hash);
     availability().then(setAi);
+    // The popup forgets everything when it closes, but the decision can still be undone.
+    send({ type: 'undoable' }).then((reply) => {
+      if (reply?.value) say('Todavía puedes deshacer lo último.', reply.value.token, reply.value.left);
+    });
     send({ type: 'opened' }).then(summarize);
     summarize();
     return () => {
@@ -163,7 +163,7 @@ function App({ first }) {
   }
 
   const shared = { state, shortcuts, popup, ready, notice };
-  const counts = { hoy: todayCount(state), cerrar: state.candidates.length };
+  const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
   const routes = popup ? ['hoy', 'cerrar'] : Object.keys(NAMES);
   return (
     <>
@@ -182,7 +182,7 @@ function App({ first }) {
       </header>
       <main ref={main} tabIndex={-1}>
         {route === 'hoy' && <Today {...shared} act={act} go={go} />}
-        {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep })} scan={() => ask({ type: 'scan' }).then(summarize)} />}
+        {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep }).then(async () => setState(await load()))} scan={() => ask({ type: 'scan' }).then(summarize)} />}
         {route === 'guardadas' && <Saved {...shared} act={act} />}
         {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} />}
       </main>

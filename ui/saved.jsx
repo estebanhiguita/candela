@@ -17,7 +17,7 @@ const PAGE = 100;
 /** Ignores accents and letter case. */
 const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-function Details({ item, act, shortcuts }) {
+function Details({ item, act, settle, shortcuts }) {
   return (
     <>
       <p class="where">{item.task && <span>{item.title}</span>}<span>{hostOf(item.url)}</span><span>{item.minutes} min</span></p>
@@ -29,11 +29,11 @@ function Details({ item, act, shortcuts }) {
         {isPending(item)
           ? (
             <>
-              <Button hint={shortcuts && 'E'} keys="E" onPress={() => act(item, 'done', 'Marcada como hecha.')}>Ya está</Button>
-              <Button hint={shortcuts && 'S'} keys="S" onPress={() => act(item, 'release', 'Quedó en el archivo.')}>Soltar</Button>
+              <Button hint={shortcuts && 'E'} keys="E" onPress={() => settle(item, 'done', 'Marcada como hecha.')}>Ya está</Button>
+              <Button hint={shortcuts && 'S'} keys="S" onPress={() => settle(item, 'release', 'Quedó en el archivo.')}>Soltar</Button>
             </>
           )
-          : <Button hint={shortcuts && 'V'} keys="V" onPress={() => act(item, 'restore', 'Volvió a pendientes.')}>Volver a pendientes</Button>}
+          : <Button hint={shortcuts && 'V'} keys="V" onPress={() => settle(item, 'restore', 'Volvió a pendientes.')}>Volver a pendientes</Button>}
       </div>
     </>
   );
@@ -62,14 +62,18 @@ export function Saved({ state, act, shortcuts }) {
   const current = wide ? list[at] : list.find((item) => item.id === active);
   const reset = (change) => (value) => { change(value); setLimit(PAGE); };
 
+  const settle = (item, action, message) => {
+    const place = list.indexOf(item);
+    // The next page takes its place in the panel.
+    if (wide) setActive((list[place + 1] ?? list[place - 1])?.id ?? null);
+    return act(item, action, message);
+  };
   const decide = (action, message) => async () => {
     // Letters act only on the row that has the focus, never on one merely shown.
     const id = document.activeElement?.closest('[data-slide]')?.dataset.slide;
     const item = list.find((entry) => entry.id === id);
     if (!item || isPending(item) !== (action !== 'restore')) return;
-    // The next page takes its place in the panel.
-    setActive((list[list.indexOf(item) + 1] ?? list[list.indexOf(item) - 1])?.id ?? null);
-    await act(item, action, message);
+    await settle(item, action, message);
   };
   useKeys({
     '/': () => input.current.focus(),
@@ -136,7 +140,7 @@ export function Saved({ state, act, shortcuts }) {
                         <span class="host">{hostOf(item.url)}</span>
                         <Kind kind={item.kind} />
                       </button>
-                      {!wide && open && <div class="inline"><Details item={item} act={act} shortcuts={false} /></div>}
+                      {!wide && open && <div class="inline"><Details item={item} act={act} settle={settle} shortcuts={false} /></div>}
                     </li>
                   );
                 })}
@@ -147,7 +151,7 @@ export function Saved({ state, act, shortcuts }) {
               <aside class={`preview ${current.kind}`} aria-label="Página elegida" data-slide={current.id}>
                 <Kind kind={current.kind} />
                 <h2>{current.task || current.title}</h2>
-                <Details item={current} act={act} shortcuts={shortcuts} />
+                <Details item={current} act={act} settle={settle} shortcuts={shortcuts} />
               </aside>
             )}
           </div>

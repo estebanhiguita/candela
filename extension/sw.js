@@ -1,11 +1,11 @@
 import {
   choose, forgetSensitive, getSeen, listIsCurrent, markSeen, probeTabs, renameTab, saveAndClose, scan,
 } from './lib/collect.js';
-import { act, archiveIgnored, dayOf, pickDaily, UNDO_TIME } from './lib/items.js';
+import { act, archiveIgnored, dayOf, openToday, pickDaily, UNDO_TIME } from './lib/items.js';
 import { syncNotes } from './lib/native.js';
 import { DEFAULT_SETTINGS, normalizeSite } from './lib/rules.js';
 import { load, update } from './lib/store.js';
-import { forget, remember, undo } from './lib/undo.js';
+import { forgetExpired, remember, undo, undoable } from './lib/undo.js';
 import { isWeb } from './lib/url.js';
 
 const PAGE = 'ui/dashboard.html';
@@ -22,8 +22,8 @@ async function showDashboard(active, view = 'hoy') {
 }
 
 async function refreshBadge() {
-  const { daily, candidates } = await load();
-  const count = daily.ids.length + candidates.length;
+  const state = await load();
+  const count = openToday(state, Date.now()).length + state.candidates.length;
   await chrome.action.setBadgeBackgroundColor({ color: '#0b6b4f' });
   await chrome.action.setBadgeText({ text: count ? String(count) : '' });
 }
@@ -31,6 +31,7 @@ async function refreshBadge() {
 /** Everything periodic. Runs every half hour and only does the daily part once a day. */
 function tick() {
   return navigator.locks.request('tick', async () => {
+    await forgetExpired();
     const active = await chrome.tabs.query({ active: true });
     await markSeen(active.map((tab) => tab.id));
     const { settings, scannedOn } = await load();
@@ -85,11 +86,14 @@ const handlers = {
   show: ({ view }) => showDashboard(true, view),
   async close({ approved, keep, waitForSummary }) {
     const { outcome, record } = await saveAndClose(approved, keep, waitForSummary === true);
+    // Doing nothing must not replace what can still be undone.
+    if (!record.tabs.length && !record.kept.length && !Object.keys(record.items).length) return { ...outcome, undo: null };
     const token = await remember(record);
     // If the worker stops before this, the next periodic check does it.
-    setTimeout(() => forget(token).then(syncNotes).then(refreshBadge), UNDO_TIME + 2500);
+    setTimeout(() => forgetExpired().then(syncNotes).then(refreshBadge), UNDO_TIME + 2500);
     return { ...outcome, undo: token };
   },
+  undoable: () => undoable(),
   async undo({ token }) {
     const opened = await undo(token);
     syncNotes().then(refreshBadge);
@@ -102,13 +106,13 @@ const handlers = {
       return changed && { ...changed, daily };
     });
     if (!result) return {};
-    const { item, before, daily } = result;
+    const { item, change, daily } = result;
     if (action === 'open') {
       if (isWeb(item.url)) await chrome.tabs.create({ url: item.url });
       return {};
     }
     // A line deleted by hand comes back under another id: nothing to return to.
-    const token = item.id === id ? await remember({ items: { [id]: before }, daily }) : null;
+    const token = item.id === id ? await remember({ items: { [id]: change }, daily }) : null;
     syncNotes().then(refreshBadge);
     return { undo: token };
   },

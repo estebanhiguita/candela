@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { isPending, week } from '../extension/lib/items.js';
+import { openToday, week } from '../extension/lib/items.js';
 import { hostOf } from '../extension/lib/url.js';
 import { Button, calm, Empty, Kind, KIND, plural, useKeys } from './kit.jsx';
 
@@ -54,11 +54,16 @@ function Deck({ items: current, act, shortcuts }) {
     sheet.current.querySelector('.primary')?.focus();
   }, [item.id, leaving]);
 
+  // Not while the focus is on something else, such as the menu.
+  const here = (action) => () => {
+    const el = document.activeElement;
+    if (el === document.body || el.matches('main') || el.closest('.deck')) action();
+  };
   useKeys({
-    Enter: start,
-    e: () => decide('done', 'Marcada como hecha.'),
-    p: () => decide('snooze', 'Vuelve en tres días.'),
-    s: () => decide('release', 'Quedó en el archivo.'),
+    Enter: here(start),
+    e: here(() => decide('done', 'Marcada como hecha.')),
+    p: here(() => decide('snooze', 'Vuelve en tres días.')),
+    s: here(() => decide('release', 'Quedó en el archivo.')),
     ArrowRight: () => turn(1),
     ArrowLeft: () => turn(-1),
   }, shortcuts);
@@ -120,9 +125,7 @@ function Week({ state }) {
 }
 
 export function Today({ state, act, go, shortcuts, popup, notice }) {
-  const now = Date.now();
-  const proposed = state.daily.ids.map((id) => state.items[id]).filter(Boolean);
-  const items = proposed.filter((item) => isPending(item) && item.snoozeUntil <= now);
+  const items = openToday(state, Date.now());
   const waiting = state.candidates;
   const [announce, setAnnounce] = useState('');
   const count = items.length;

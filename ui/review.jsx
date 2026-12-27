@@ -73,7 +73,12 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
 
   const mark = (entries, keep) => {
     setMarks((old) => ({ ...old, ...Object.fromEntries(entries.map((c) => [c.key, keep])) }));
-    return choose(entries.map((c) => c.key), keep);
+    // Then the stored mark counts again, which another window may change.
+    return choose(entries.map((c) => c.key), keep).then(() => setMarks((old) => {
+      const rest = { ...old };
+      for (const { key } of entries) if (rest[key] === keep) delete rest[key];
+      return rest;
+    }));
   };
   const toggle = (entry, event) => {
     const from = flat.findIndex((c) => c.key === anchor.current);

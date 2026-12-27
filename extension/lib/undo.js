@@ -12,17 +12,41 @@ export async function remember(record) {
   return token;
 }
 
-export async function forget(token) {
-  const { undo } = await chrome.storage.session.get('undo');
-  if (undo?.token === token) await chrome.storage.session.remove('undo');
+const last = async () => (await chrome.storage.session.get('undo')).undo;
+const isLive = (record, now) => Boolean(record) && now - record.at <= UNDO_TIME;
+
+/** What can still be taken back, for a window that opens later. */
+export async function undoable() {
+  const record = await last();
+  const left = record ? record.at + UNDO_TIME - Date.now() : 0;
+  return left > 0 ? { token: record.token, left } : null;
 }
+
+/** Drop the exact addresses as soon as they are no longer useful. */
+export async function forgetExpired() {
+  const record = await last();
+  if (record && !isLive(record, Date.now())) await chrome.storage.session.remove('undo');
+}
+
+/** Hand over the record once, judged by when the owner asked. */
+const claim = (token) => navigator.locks.request('undo', async () => {
+  const record = await last();
+  if (record?.token !== token || !isLive(record, Date.now())) return null;
+  await chrome.storage.session.remove('undo');
+  return record;
+});
 
 /** Put the state back as it was. Exported for the tests. */
 export function takeBack(state, record, openIds) {
-  for (const [id, before] of Object.entries(record.items ?? {})) {
+  for (const [id, { before, after }] of Object.entries(record.items ?? {})) {
     const item = state.items[id];
-    if (!item) continue;
-    if (before) Object.assign(item, before, { holdUntil: 0 });
+    // A line deleted by hand meanwhile is a newer decision.
+    if (!item || item.gone) continue;
+    if (before) {
+      // So is any value that changed since, for example a box ticked in the note.
+      for (const name of Object.keys(before)) if (item[name] === after[name]) item[name] = before[name];
+      item.holdUntil = 0;
+    }
     // Its line is already in the note, which is never erased from here.
     else if (item.base) Object.assign(item, { archived: true, reason: 'released', holdUntil: 0 });
     else delete state.items[id];
@@ -44,16 +68,18 @@ async function reopen({ url, windowId, index }) {
 }
 
 /** Returns how many tabs were opened again, or null when it is too late. */
-export function undo(token) {
+export async function undo(token) {
+  const record = await claim(token);
+  if (!record) return null;
   // Holding "notes" waits for a write in progress, so no line is left orphaned.
   return exclusive(() => navigator.locks.request('notes', async () => {
-    const { undo: record } = await chrome.storage.session.get('undo');
-    if (!record || record.token !== token || Date.now() - record.at > UNDO_TIME) return null;
-    await chrome.storage.session.remove('undo');
-    let opened = 0;
+    const before = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
+    // A page that asked whether to leave it may have closed later, or not at all.
     // Left to right, so each one lands where it was.
-    const tabs = [...(record.tabs ?? [])].sort((a, b) => a.index - b.index);
+    const tabs = (record.tabs ?? []).filter((tab) => !before.has(tab.id)).sort((a, b) => a.index - b.index);
+    let opened = 0;
     for (const tab of tabs) if (await reopen(tab)) opened += 1;
+    // What was saved stays saved unless every tab is back.
     if (opened < tabs.length) throw new Error('not reopened');
     const openIds = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
     await update((state) => takeBack(state, record, openIds));

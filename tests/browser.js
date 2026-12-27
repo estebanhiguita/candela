@@ -38,6 +38,7 @@ const PAGES = {
   'marco.example/': page('Marco', '', '<iframe src="http://otro.example/"></iframe>'),
   'otro.example/': page('Otro', '', '<div contenteditable>a medias</div>'),
   'buscador.example/': page('Resultados del buscador', 'Búsqueda.', '<form role=search><input value="faros"></form><iframe srcdoc="hola"></iframe>'),
+  'sintitulo.example/': '<!doctype html><p>Una página sin título.</p>',
   'fijada.example/': page('Fijada', '', 'x'),
   'mail.example/': page('Correo', '', 'x'),
 };
@@ -112,7 +113,7 @@ try {
     for (const address of Object.keys(PAGES)) {
       if (address.startsWith('otro')) continue;
       const tab = await context.newPage();
-      await tab.goto(`http://${address}${address.includes('riego') ? '?tema=agua&session_id=SECRETO' : ''}`);
+      await tab.goto(`http://${address}${address.includes('riego') ? '?tema=agua&session_id=SECRETO' : address.startsWith('sintitulo') ? '?session_id=SECRETO' : ''}`);
       tabs[address.split('.')[0]] = tab;
     }
     await tabs.borrador.bringToFront();
@@ -154,7 +155,7 @@ try {
     await until(async () => (await state()).candidates.length, 'candidates');
     const { candidates, skipped } = await state();
     assert.deepEqual(candidates.map((c) => new URL(c.url).host.split('.')[0]).sort(),
-      ['buscador', 'cambia', 'cursos', 'dormida', 'huerta', 'mala', 'mapas', 'pregunta', 'quitar']);
+      ['buscador', 'cambia', 'cursos', 'dormida', 'huerta', 'mala', 'mapas', 'pregunta', 'quitar', 'sintitulo']);
     assert.deepEqual(skipped, { draft: 5, unknown: 0 });
     assert.ok(!JSON.stringify(await worker.evaluate(() => chrome.storage.local.get())).includes('SECRETO'));
   });
@@ -190,7 +191,7 @@ try {
     await card('Recetas de pan').locator('input').click();
     await until(async () => (await state()).candidates.filter((c) => c.keep).length === 1, 'one');
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html?popup`);
-    await dashboard.getByRole('button', { name: 'Guardar y cerrar 8' }).waitFor();
+    await dashboard.getByRole('button', { name: 'Guardar y cerrar 9' }).waitFor();
     assert.equal(await card('Recetas de pan').locator('input').isChecked(), false);
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#cerrar`);
     await dashboard.waitForSelector('.row');
@@ -213,8 +214,8 @@ try {
     await dashboard.waitForTimeout(200);
     const before = (await urls()).length;
     await dashboard.keyboard.press('Meta+Enter');
-    await until(async () => Object.keys((await state()).items).length === 7, 'saved');
-    await until(async () => (await urls()).length === before - 6, 'closed');
+    await until(async () => Object.keys((await state()).items).length === 8, 'saved');
+    await until(async () => (await urls()).length === before - 7, 'closed');
     for (const host of ['quitar', 'cambia', 'borrador', 'controlado', 'sombra', 'marco', 'editor', 'pregunta', 'fijada', 'mail']) {
       assert.ok(await isOpen(host), `${host} stays open`);
     }
@@ -222,10 +223,16 @@ try {
   });
 
   await step('undo opens the tabs again and saves nothing', async () => {
+    // The owner agrees to leave the page that asked, after it was counted as open.
+    await tabs.pregunta.close({ runBeforeUnload: false });
     const before = (await urls()).length;
-    await dashboard.getByRole('button', { name: 'Deshacer' }).click();
-    await dashboard.getByText('6 pestañas abiertas otra vez.').waitFor();
-    assert.equal((await urls()).length, before + 6);
+    // A window opened later still offers it.
+    await dashboard.reload();
+    await dashboard.getByText('Todavía puedes deshacer').waitFor();
+    await dashboard.keyboard.press('z');
+    await dashboard.getByText('8 pestañas abiertas otra vez.').waitFor();
+    assert.equal((await urls()).length, before + 8);
+    assert.ok(await isOpen('pregunta'));
     assert.ok((await urls()).some((url) => url?.includes('session_id=SECRETO')), 'with their exact address');
     const { items, candidates, dismissed } = await state();
     assert.deepEqual([Object.keys(items).length, candidates.map((c) => c.title), Object.keys(dismissed).length], [0, ['Recetas de pan sin amasar'], 0]);
@@ -237,7 +244,7 @@ try {
     // The tabs that came back load in the background.
     await until(() => worker.evaluate(async () => (await chrome.tabs.query({ url: 'http://*.example/*' })).every((t) => t.status === 'complete')), 'loaded');
     await dashboard.getByRole('button', { name: 'Buscar ahora' }).click();
-    await until(async () => (await state()).candidates.length >= 8, 'candidates');
+    await until(async () => (await state()).candidates.length >= 9, 'candidates');
     await until(async () => (await state()).candidates.every((c) => c.ai === 'settled'), 'summaries');
     const count = (await state()).candidates.filter((c) => !c.keep).length;
     await dashboard.getByRole('button', { name: `Guardar y cerrar ${count}` }).click();
@@ -304,6 +311,15 @@ try {
   await step('a saved page opens again', async () => {
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#guardadas`);
     await dashboard.waitForSelector('.row');
+    // Holding enter decides one page, not the ones that take its place.
+    const pending = await dashboard.locator('.row').count();
+    await dashboard.getByRole('button', { name: 'Ya está' }).focus();
+    for (let n = 0; n < 12; n += 1) await dashboard.keyboard.down('Enter');
+    await dashboard.keyboard.up('Enter');
+    await dashboard.waitForTimeout(400);
+    assert.equal(await dashboard.locator('.row').count(), pending - 1);
+    await dashboard.keyboard.press('z');
+    await until(async () => (await dashboard.locator('.row').count()) === pending, 'undone');
     await dashboard.keyboard.press('/');
     await dashboard.keyboard.type('INSCRIPCION taller');
     await until(async () => (await dashboard.locator('.row').count()) === 0, 'no pending match');

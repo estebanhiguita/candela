@@ -41,11 +41,11 @@ main { padding-block: 28px 110px; }
 .title { font-size: 21px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
 
 .btn { display: inline-flex; align-items: center; gap: 9px; min-height: 38px; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--sheet); font-weight: 600; font-size: 15px; cursor: pointer; white-space: nowrap; }
-.btn:hover:not(:disabled) { border-color: var(--soft); }
+.btn:hover:not(:disabled, [aria-disabled]) { border-color: var(--soft); }
 .btn.primary { background: var(--action); border-color: var(--action); color: var(--on-action); }
-.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.primary:hover:not(:disabled, [aria-disabled]) { filter: brightness(1.08); }
 .btn.quiet { background: none; border-color: transparent; color: var(--soft); }
-.btn:disabled { opacity: .6; cursor: default; }
+.btn:is(:disabled, [aria-disabled]) { opacity: .6; cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .kind { font-size: 13px; font-weight: 600; line-height: 1; color: var(--on-kind); padding: 5px 8px 4px; border-radius: 6px 6px 0 0; background: var(--k); flex: none; text-align: center; }

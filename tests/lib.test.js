@@ -9,6 +9,11 @@ import { checkAnswer, guess, oneLine } from '../extension/lib/text.js';
 import { takeBack } from '../extension/lib/undo.js';
 import { cleanUrl } from '../extension/lib/url.js';
 
+const settled = (state, ...rest) => {
+  const saved = saveCandidate(state, ...rest);
+  saved.item.holdUntil = 0;
+  return saved;
+};
 const NOW = new Date(2026, 4, 20, 10).getTime();
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc';
 
@@ -109,7 +114,7 @@ test('saving the same address again reuses the item', () => {
 
 test('at most three a day, fixed for the day, and everyone gets a turn', () => {
   const state = emptyState();
-  for (let n = 0; n < 5; n += 1) saveCandidate(state, candidate(n, { kind: n === 4 ? 'hacer' : 'leer' }), NOW + n, false);
+  for (let n = 0; n < 5; n += 1) settled(state, candidate(n, { kind: n === 4 ? 'hacer' : 'leer' }), NOW + n, false);
   pickDaily(state, NOW + 10);
   const first = [...state.daily.ids];
   assert.equal(first.length, 3);
@@ -125,7 +130,7 @@ test('at most three a day, fixed for the day, and everyone gets a turn', () => {
 
 test('proposed and ignored for 30 days goes to the archive', () => {
   const state = emptyState();
-  const [a, b, c, d] = [1, 2, 3, 4].map((n) => saveCandidate(state, candidate(n), NOW + n, false).item);
+  const [a, b, c, d] = [1, 2, 3, 4].map((n) => settled(state, candidate(n), NOW + n, false).item);
   pickDaily(state, NOW + 10);
   act(state, b.id, 'snooze', NOW + 10);
   // Being proposed again does not restart the count.
@@ -142,7 +147,7 @@ test('proposed and ignored for 30 days goes to the archive', () => {
 
 test('a snoozed page returns when promised, even with a long queue', () => {
   const state = emptyState();
-  const items = Array.from({ length: 30 }, (_, n) => saveCandidate(state, candidate(n), NOW + n, false).item);
+  const items = Array.from({ length: 30 }, (_, n) => settled(state, candidate(n), NOW + n, false).item);
   pickDaily(state, NOW + 50);
   act(state, items[0].id, 'snooze', NOW + 50);
   pickDaily(state, NOW + 2 * DAY);
@@ -217,13 +222,38 @@ test('taking back a decision', () => {
   applyNote(state, toMessage(late.item), { status: 'ok', done: false, archived: false }, NOW);
   state.dismissed = { a: NOW, b: NOW };
   const kept = [candidate(8, { key: 'a', tabIds: [1] }), candidate(9, { key: 'b', tabIds: [2] })];
-  takeBack(state, { items: { [old.id]: again.before, [fresh.item.id]: null, [late.item.id]: null }, kept }, new Set([1]));
+  takeBack(state, { items: { [old.id]: again.change, [fresh.item.id]: fresh.change, [late.item.id]: late.change }, kept }, new Set([1]));
   assert.equal(old.done, true);
   assert.equal(state.items[fresh.item.id], undefined);
   assert.deepEqual([late.item.archived, late.item.reason], [true, 'released']);
   assert.deepEqual(state.candidates.map((c) => c.key), ['a'], 'only if its tab is still open');
   assert.deepEqual(state.dismissed, {});
   assert.equal(toSync(state, NOW + 10).length, 2);
+});
+
+test('taking back keeps what changed in the note meanwhile', () => {
+  const state = emptyState();
+  const { item } = saveCandidate(state, candidate(1), NOW, false);
+  applyNote(state, toMessage(item), { status: 'ok', done: false, archived: false }, NOW);
+  let sent = toMessage(item);
+  let { change } = act(state, item.id, 'snooze', NOW);
+  applyNote(state, sent, { status: 'ok', done: true, archived: false }, NOW);
+  takeBack(state, { items: { [item.id]: change } }, new Set());
+  assert.deepEqual([item.done, item.base.done, item.snoozeUntil], [true, true, 0]);
+
+  act(state, item.id, 'restore', NOW);
+  sent = toMessage(item);
+  ({ change } = act(state, item.id, 'snooze', NOW));
+  applyNote(state, sent, { status: 'deleted' }, NOW);
+  takeBack(state, { items: { [item.id]: change } }, new Set());
+  assert.deepEqual([item.gone, item.archived], [true, true]);
+});
+
+test('a page that can still be undone is not proposed', () => {
+  const state = emptyState();
+  saveCandidate(state, candidate(1), NOW, false);
+  pickDaily(state, NOW + 1);
+  assert.deepEqual(state.daily.ids, []);
 });
 
 test('the last seven days', () => {

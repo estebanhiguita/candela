@@ -6,21 +6,30 @@ export const plural = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? o
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The hint is drawn for the eyes; assistive technology gets aria-keyshortcuts. */
-export function Button({ children, hint, keys, primary, quiet, onPress, ...rest }) {
+export function Button({ children, hint, keys, primary, quiet, disabled, onPress, ...rest }) {
   const busy = useRef(false);
   const press = async (event) => {
     // After a decision something else takes this place, so a second quick
     // click would land on another page.
-    if (busy.current || event.detail > 1) return;
+    if (disabled || busy.current || event.detail > 1) return;
+    const focused = document.activeElement === event.currentTarget;
     busy.current = true;
     try {
       await onPress(event);
     } finally {
       busy.current = false;
+      // If the button is gone, the keyboard continues from the start of the screen.
+      requestAnimationFrame(() => {
+        if (focused && document.activeElement === document.body) document.querySelector('main').focus({ preventScroll: true });
+      });
     }
   };
+  // Holding enter presses again and again, by then on another page.
+  const hold = (event) => event.repeat && event.key === 'Enter' && event.preventDefault();
   return (
-    <button type="button" class={`btn${primary ? ' primary' : ''}${quiet ? ' quiet' : ''}`} aria-keyshortcuts={keys} onClick={press} {...rest}>
+    <button type="button" class={`btn${primary ? ' primary' : ''}${quiet ? ' quiet' : ''}`} aria-keyshortcuts={keys}
+      // Unlike the disabled attribute, this keeps the focus.
+      aria-disabled={disabled || undefined} onKeyDown={hold} onClick={press} {...rest}>
       {children}{hint && <kbd aria-hidden="true">{hint}</kbd>}
     </button>
   );
@@ -124,22 +133,26 @@ export function moveRow(event) {
   next.scrollIntoView({ block: 'nearest' });
 }
 
-/** When the focused row leaves the list, the one that took its place gets the focus. */
+/** When the row with the focus leaves the list, the one that took its place gets it. */
 export function useKeepFocus(ref) {
-  const last = useRef(-1);
+  const last = useRef(null);
+  const rows = () => [...(ref.current?.querySelectorAll('[data-slide]') ?? [])];
   useLayoutEffect(() => {
-    const rows = [...(ref.current?.querySelectorAll('[data-row]') ?? [])];
-    if (last.current >= 0 && document.activeElement === document.body && rows.length) {
-      rows[Math.min(last.current, rows.length - 1)].focus();
-    }
+    if (!last.current || document.activeElement !== document.body) return;
+    const now = rows();
+    if (!now.length || now.some((row) => row.dataset.slide === last.current.id)) return;
+    now[Math.min(last.current.at, now.length - 1)].querySelector('[data-row]').focus();
   });
   return {
     onFocusIn: (event) => {
-      last.current = [...ref.current.querySelectorAll('[data-row]')].indexOf(event.target);
+      const row = event.target.closest('[data-slide]');
+      last.current = row && { id: row.dataset.slide, at: rows().indexOf(row) };
     },
-    onFocusOut: (event) => {
-      // A removed element also loses the focus; only forget when it went elsewhere.
-      if (event.relatedTarget) last.current = -1;
+    onFocusOut: ({ target }) => {
+      // Losing the focus while still there means it went elsewhere on purpose.
+      queueMicrotask(() => {
+        if (target.isConnected && !ref.current?.contains(document.activeElement)) last.current = null;
+      });
     },
   };
 }
