@@ -71,8 +71,8 @@ It does not ask for history, bookmarks, downloads or notifications.
   [Summarizer API](https://developer.chrome.com/docs/ai/summarizer-api) and
   [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) documentation.
 - The beginning of each readable page is stored in the Chrome profile while its
-  tab is open, because it could not be read once unloaded. It is deleted when the
-  tab closes, or when its summary is ready if you had already saved it.
+  tab is open, because it could not be read once unloaded. It is deleted about a
+  day after the tab closes, or when its summary is ready if you had already saved it.
 - If your vault is in iCloud or another sync service, that service receives the
   notes, with titles, addresses and summaries.
 - Obvious session tokens are removed from saved addresses. An unusual one may

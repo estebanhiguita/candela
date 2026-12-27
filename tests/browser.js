@@ -209,7 +209,10 @@ try {
     await patch({ settings: { staleDays: 0 } });
     // Typed without being looked at from the list: the last check must notice.
     await tabs.cambia.evaluate(() => { document.querySelector('textarea').value = 'una respuesta'; });
+    await patch({ settings: { staleDays: 3 } });
+    await dashboard.getByText('hace 3 días').waitFor();
     await shot('por-cerrar');
+    await patch({ settings: { staleDays: 0 } });
     // Unloading a tab after the list was made changes its id.
     await worker.evaluate(async () => {
       const [tab] = await chrome.tabs.query({ url: 'http://huerta.example/*' });

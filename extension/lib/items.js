@@ -30,7 +30,10 @@ export const isPending = (item) => !item.done && !item.archived;
 /** Add a page, or bring back the item that already holds the same address. */
 export function saveCandidate(state, candidate, now, waitForSummary) {
   const waiting = waitForSummary && candidate.ai === 'pending';
-  const known = Object.values(state.items).find((i) => i.keys.includes(candidate.key) && !i.gone);
+  const [known] = Object.values(state.items)
+    .filter((i) => i.keys.includes(candidate.key) && !i.gone)
+    // Several pages may share a cleaned address: the title tells them apart.
+    .sort((a, b) => (b.title === candidate.title) - (a.title === candidate.title) || b.touchedAt - a.touchedAt);
   const item = known ?? {
     // The exact address, and the cleaned one it will have when opened again.
     id: newId(), keys: [candidate.key, candidate.cleanKey], url: candidate.url, title: candidate.title, createdAt: now, base: null,

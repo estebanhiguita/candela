@@ -17,6 +17,9 @@ test('addresses lose session tokens and keep the rest', () => {
     'https://u:p@e.com/': 'https://e.com/',
     'https://e.com/?ACCESS_TOKEN=1&PHPSESSID=2&X-Amz-Signature=3&reset_token=4': 'https://e.com/',
     'https://e.com/cb?code=4f0AbCdEf123456789&state=2': 'https://e.com/cb',
+    'https://e.com/?accesstoken=1&csrftoken=2&userAPIToken=3&otp=482913&sid=a8f3k2j9x1b2': 'https://e.com/',
+    'https://e.com/?auth=abcdefghijklmnopqrstuvwxyz&code=SplxlOBeZQQY&state=x': 'https://e.com/',
+    'https://e.com/?next=%2Fcb%23access_token%3DS%26a%3D1': 'https://e.com/?next=%2Fcb%23a%3D1',
     'https://e.com/buy?code=AB12&state=CO': 'https://e.com/buy?code=AB12&state=CO',
     'https://e.com/v?ticket=4812&session=101': 'https://e.com/v?ticket=4812&session=101',
     'https://e.com/v?ticket=ST-1a2b3c4d5e6f7a8b': 'https://e.com/v',
@@ -152,7 +155,8 @@ test('pages that only share a cleaned address stay apart', () => {
   const url = 'https://example.com/x';
   const first = saveCandidate(state, candidate(1, { url, cleanKey: 'same' }), NOW, false);
   assert.notEqual(saveCandidate(state, candidate(2, { url, cleanKey: 'same' }), NOW, false).id, first.id);
-  assert.equal(saveCandidate(state, candidate(3, { url, key: 'same' }), NOW, false).id, first.id);
+  assert.equal(saveCandidate(state, candidate(3, { url, key: 'same', title: 'T1' }), NOW + 5, false).id, first.id);
+  assert.notEqual(saveCandidate(state, candidate(4, { url, key: 'same', title: 'T2' }), NOW, false).id, first.id);
 });
 
 test('note answers', () => {

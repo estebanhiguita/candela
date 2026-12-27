@@ -1,7 +1,7 @@
 // Finds forgotten tabs, and closes them only on request and once saved.
 import { saveCandidate } from './items.js';
 import { probe } from './probe.js';
-import { exclusion, isReadable, isSensitive, lastSeen } from './rules.js';
+import { DAY, exclusion, isReadable, isSensitive, lastSeen } from './rules.js';
 import { load, update } from './store.js';
 import { guess, oneLine } from './text.js';
 import { cleanUrl, urlKey, wasTrimmed } from './url.js';
@@ -71,11 +71,30 @@ async function readTabs(tabs, settings) {
   }
 }
 
-/** Forget what was read from tabs that are gone or became sensitive. */
-async function pruneProbes(keys) {
+/**
+ * Forget what was read from tabs that closed. It waits a day, because after a
+ * crash the tabs come back a while later and can no longer be checked. What is
+ * open but may not be read is forgotten at once. Returns what was forgotten.
+ */
+async function pruneProbes(tabs, settings, wait = DAY) {
+  const readable = await groupByUrl(tabs.filter((tab) => isReadable(tab, settings)));
+  const open = await groupByUrl(tabs.filter((tab) => tab.url));
   const all = await chrome.storage.local.getKeys();
-  const old = all.filter((name) => name.startsWith(PROBE) && !keys.has(name.slice(PROBE.length)));
-  if (old.length) await chrome.storage.local.remove(old);
+  const { missing = {} } = await chrome.storage.local.get('missing');
+  const { dismissed } = await load();
+  const known = [...all.filter((n) => n.startsWith(PROBE)).map((n) => n.slice(PROBE.length)), ...Object.keys(dismissed)];
+  const now = Date.now();
+  const still = {};
+  const old = new Set();
+  for (const key of known) {
+    if (readable.has(key)) continue;
+    const since = missing[key] ?? now;
+    if (open.has(key) || now - since >= wait) old.add(key);
+    else still[key] = since;
+  }
+  await chrome.storage.local.remove([...old].map((key) => PROBE + key));
+  await chrome.storage.local.set({ missing: still });
+  return old;
 }
 
 async function toCandidate(key, tabs, page, seenAt) {
@@ -95,7 +114,7 @@ async function findForgotten() {
   const { settings } = await load();
   await readTabs(tabs, settings);
   const readable = await groupByUrl(tabs.filter((tab) => isReadable(tab, settings)));
-  await pruneProbes(readable);
+  const forgotten = await pruneProbes(tabs, settings);
 
   const seen = await getSeen();
   const now = Date.now();
@@ -113,7 +132,7 @@ async function findForgotten() {
   const open = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
   await update((state) => {
     const before = new Map(state.candidates.map((candidate) => [candidate.key, candidate]));
-    for (const key of Object.keys(state.dismissed)) if (!readable.has(key)) delete state.dismissed[key];
+    for (const key of forgotten) delete state.dismissed[key];
     state.candidates = found
       .map((candidate) => ({ ...candidate, tabIds: candidate.tabIds.filter((id) => open.has(id)) }))
       .filter((candidate) => candidate.tabIds.length && !(state.dismissed[candidate.key] >= candidate.seenAt))
@@ -223,7 +242,7 @@ export const forgetSensitive = () => exclusive(dropSensitive);
 async function dropSensitive() {
   const { settings } = await load();
   const tabs = await chrome.tabs.query({});
-  await pruneProbes(await groupByUrl(tabs.filter((tab) => isReadable(tab, settings))));
+  await pruneProbes(tabs, settings, 0);
   await update((state) => {
     state.candidates = state.candidates.filter((c) => !isSensitive(c.url, settings.sensitive));
   });

@@ -1,26 +1,27 @@
 // Address handling: which pages are eligible and what is safe to store.
 
 // Names that only ever carry a credential.
-const SECRET = /^(.*[-_.])?(token|jwt|passwd|password|pwd|secret|credentials?|api_?key|access_?key|sess_?id|session_?id|session_?key)$|^(phpsessid|jsessionid|aspsessionid.*|asp\.net_sessionid|cftoken|authorization|saml(request|response)|x-amz-.*|x-goog-.*)$/;
+const SECRET = /^(.*[-_.])?(user|access|refresh|id|auth|csrf|xsrf|session|sess|login|reset|invite|magic|api|bearer|security)*[-_]?(token|jwt|passwd|password|pwd|secret|credentials?|otp|api_?key|access_?key|sess_?id|session_?id|session_?key)$|^(phpsessid|jsessionid|aspsessionid.*|asp\.net_sessionid|cftoken|authorization|saml(request|response)|x-amz-.*|x-goog-.*)$/;
 // Names that also have ordinary uses: removed only if the value looks random.
-const MAYBE = /^(.*[-_.])?(ticket|session|sid|sig|signature|auth|nonce|otp|key|relaystate|cfid)$/;
+const MAYBE = /^(.*[-_.])?(ticket|session|sid|sig|signature|auth|nonce|key|relaystate|cfid)$/;
 const JWT = /eyJ[\w-]{8,}\.[\w-]+(\.[\w-]*)?/;
 
 export function isWeb(url) {
   return typeof url === 'string' && /^https?:\/\//i.test(url);
 }
 
-const looksRandom = (value) => value.length >= 16 && /\d/.test(value) && /[a-z]/i.test(value) && !/\s/.test(value);
+const looksRandom = (value) => !/\s/.test(value)
+  && (value.length >= 20 || (value.length >= 10 && /\d/.test(value) && /[a-z]/i.test(value)));
 
 function cleanParams(text, depth) {
   const params = text.split('&').map((part) => {
     const at = part.indexOf('=');
-    const name = decode(at < 0 ? part : part.slice(0, at)).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+    const name = decode(at < 0 ? part : part.slice(0, at)).replace(/([a-z])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, '$1$3_$2').toLowerCase();
     return { part, at, name, value: at < 0 ? '' : decode(part.slice(at + 1)) };
   });
   // "code" is a login grant only when it travels with "state".
   const grant = params.some((p) => p.name === 'state')
-    && params.some((p) => p.name === 'code' && looksRandom(p.value));
+    && params.some((p) => p.name === 'code' && p.value.length >= 10);
   return params
     .filter(({ name, value }) => !(SECRET.test(name) || JWT.test(value) || (MAYBE.test(name) && looksRandom(value))
       || (grant && (name === 'code' || name === 'state'))))
@@ -37,8 +38,7 @@ function cleanNested(value, depth) {
     const cleaned = cleanUrl(value, depth) ?? '';
     return cleaned === hrefOf(value) ? value : cleaned;
   }
-  const at = value.indexOf('?');
-  return at < 0 ? value : `${value.slice(0, at + 1)}${cleanParams(value.slice(at + 1), depth)}`;
+  return value.replace(/([?#])([^#]*)/g, (_, mark, params) => mark + cleanParams(params, depth));
 }
 
 function hrefOf(raw) {
