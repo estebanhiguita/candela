@@ -228,6 +228,10 @@ test('taking back a decision', () => {
   assert.deepEqual([late.item.archived, late.item.reason], [true, 'released']);
   assert.deepEqual(state.candidates.map((c) => c.key), ['a'], 'only if its tab is still open');
   assert.deepEqual(state.dismissed, {});
+  const asking = saveCandidate(state, candidate(4), NOW, false);
+  takeBack(state, { items: { [asking.item.id]: asking.change } }, new Set(), new Set([asking.item.id]));
+  assert.ok(state.items[asking.item.id], 'its tab may still close');
+  delete state.items[asking.item.id];
   assert.equal(toSync(state, NOW + 10).length, 2);
 });
 

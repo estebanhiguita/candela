@@ -93,6 +93,7 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
     await close(chosen, list.filter((c) => c.keep));
     setMarks({});
     setWork('');
+    requestAnimationFrame(() => document.activeElement === document.body && document.querySelector('main').focus());
   };
   const search = async () => {
     setWork('scan');

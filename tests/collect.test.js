@@ -14,7 +14,11 @@ const local = {};
 let tabs = [];
 globalThis.chrome = {
   storage: { local: area(local), session: area({}) },
-  tabs: { query: async () => structuredClone(tabs) },
+  tabs: {
+    query: async () => structuredClone(tabs),
+    get: async (id) => structuredClone(tabs.find((tab) => tab.id === id)) ?? Promise.reject(new Error('no tab')),
+    remove: async (id) => { tabs = tabs.filter((tab) => tab.id !== id); },
+  },
   scripting: {
     executeScript: async () => [{ result: { draft: false, frames: 0, page: { title: 'T', description: '', text: 'x', words: 1 } } }],
   },
@@ -31,7 +35,7 @@ Object.defineProperty(globalThis, 'navigator', {
     },
   },
 });
-const { forgetSensitive, scan } = await import('../extension/lib/collect.js');
+const { forgetSensitive, saveAndClose, scan } = await import('../extension/lib/collect.js');
 const probes = () => Object.keys(local).filter((name) => name.startsWith('probe:')).length;
 const old = { id: 1, url: 'https://example.com/a', title: 'T', status: 'complete', lastAccessed: Date.now() - 5 * DAY };
 
@@ -62,4 +66,15 @@ test('a site marked as private is forgotten at once', async () => {
   local.state.settings.sensitive = ['example.com'];
   await forgetSensitive();
   assert.deepEqual([probes(), local.state.candidates.length], [0, 0]);
+});
+
+test('two tabs that become one item are both recorded as new', async () => {
+  tabs = [{ ...old, id: 20, url: 'https://two.example/p?session_id=a1b2c3d4e5f6' }, { ...old, id: 21, url: 'https://two.example/p' }];
+  await scan();
+  const approved = local.state.candidates.map(({ key, tabIds }) => ({ key, tabIds }));
+  const { outcome, record } = await saveAndClose(approved, [], false);
+  assert.deepEqual([outcome.closed, record.tabs.length, Object.keys(record.items).length], [2, 2, 1]);
+  assert.equal(Object.values(record.items)[0].before, null);
+  const again = await saveAndClose(approved, [], false);
+  assert.deepEqual([again.outcome.handled, again.outcome.kept], [2, 0]);
 });

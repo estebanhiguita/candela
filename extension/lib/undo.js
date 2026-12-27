@@ -37,7 +37,7 @@ const claim = (token) => navigator.locks.request('undo', async () => {
 });
 
 /** Put the state back as it was. Exported for the tests. */
-export function takeBack(state, record, openIds) {
+export function takeBack(state, record, openIds, stay = new Set()) {
   for (const [id, { before, after }] of Object.entries(record.items ?? {})) {
     const item = state.items[id];
     // A line deleted by hand meanwhile is a newer decision.
@@ -47,6 +47,8 @@ export function takeBack(state, record, openIds) {
       for (const name of Object.keys(before)) if (item[name] === after[name]) item[name] = before[name];
       item.holdUntil = 0;
     }
+    // Its tab never closed, but may still do so if its page is asking.
+    else if (stay.has(id)) item.holdUntil = 0;
     // Its line is already in the note, which is never erased from here.
     else if (item.base) Object.assign(item, { archived: true, reason: 'released', holdUntil: 0 });
     else delete state.items[id];
@@ -71,18 +73,30 @@ async function reopen({ url, windowId, index }) {
 export async function undo(token) {
   const record = await claim(token);
   if (!record) return null;
+  // Waiting for a long search must not let these lines reach the note.
+  await update((state) => {
+    for (const id of Object.keys(record.items ?? {})) {
+      if (state.items[id]?.holdUntil) state.items[id].holdUntil = Date.now() + 5 * 60_000;
+    }
+  });
   // Holding "notes" waits for a write in progress, so no line is left orphaned.
   return exclusive(() => navigator.locks.request('notes', async () => {
     const before = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
     // A page that asked whether to leave it may have closed later, or not at all.
     // Left to right, so each one lands where it was.
+    const stay = new Set((record.tabs ?? []).filter((tab) => before.has(tab.id)).map((tab) => tab.item));
     const tabs = (record.tabs ?? []).filter((tab) => !before.has(tab.id)).sort((a, b) => a.index - b.index);
     let opened = 0;
     for (const tab of tabs) if (await reopen(tab)) opened += 1;
     // What was saved stays saved unless every tab is back.
-    if (opened < tabs.length) throw new Error('not reopened');
+    if (opened < tabs.length) {
+      await update((state) => {
+        for (const id of Object.keys(record.items ?? {})) if (state.items[id]) state.items[id].holdUntil = 0;
+      });
+      throw new Error('not reopened');
+    }
     const openIds = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
-    await update((state) => takeBack(state, record, openIds));
+    await update((state) => takeBack(state, record, openIds, stay));
     return opened;
   }));
 }

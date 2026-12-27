@@ -121,10 +121,11 @@ function App({ first }) {
       approved: chosen.map(({ key, tabIds }) => ({ key, tabIds })),
     });
     if (!reply) return;
-    const { closed, kept, undo: token } = reply.value;
+    const { closed, kept, handled, undo: token } = reply.value;
     const parts = [];
     if (closed) parts.push(`${plural(closed, 'pestaña guardada y cerrada', 'pestañas guardadas y cerradas')}.`);
     if (kept) parts.push(`${plural(kept, 'sigue abierta porque cambió', 'siguen abiertas porque cambiaron')}.`);
+    if (handled) parts.push(`${plural(handled, 'ya se había atendido', 'ya se habían atendido')} en otra ventana.`);
     say(parts.join(' ') || 'Todas siguen abiertas.', token);
     summarize();
   };

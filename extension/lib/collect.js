@@ -140,7 +140,7 @@ async function findForgotten() {
       .map((candidate) => {
         const old = before.get(candidate.key);
         candidate.keep = old?.keep === true;
-        return old?.text === candidate.text ? { ...old, tabIds: candidate.tabIds, seenAt: candidate.seenAt } : candidate;
+        return old?.text === candidate.text && old.title === candidate.title ? { ...old, tabIds: candidate.tabIds, seenAt: candidate.seenAt } : candidate;
       });
     state.skipped = skipped;
   });
@@ -168,7 +168,7 @@ export const saveAndClose = (approved, keep, waitForSummary) =>
   exclusive(() => closeApproved(approved, keep, waitForSummary));
 
 async function closeApproved(approved, keep, waitForSummary) {
-  const outcome = { saved: 0, closed: 0, kept: 0 };
+  const outcome = { saved: 0, closed: 0, kept: 0, handled: 0 };
   // Unticked in another window after this list was drawn: that wins.
   const unticked = (await load()).candidates.filter((c) => c.keep).map((c) => c.key);
   const spared = approved.map(({ key }) => key).filter((key) => unticked.includes(key));
@@ -177,7 +177,10 @@ async function closeApproved(approved, keep, waitForSummary) {
     const state = await load();
     const candidate = state.candidates.find((entry) => entry.key === key && !entry.keep);
     // Another window already dealt with it.
-    if (!candidate) continue;
+    if (!candidate) {
+      if (!spared.includes(key)) outcome.handled += tabIds.length;
+      continue;
+    }
     const ids = candidate.tabIds.filter((id) => tabIds.includes(id));
     const checks = await Promise.all(ids.map((id) => stillClosable(id, key, state.settings)));
     const closable = ids.filter((_, at) => checks[at]);
@@ -194,7 +197,7 @@ async function closeApproved(approved, keep, waitForSummary) {
     });
     if ((await load()).items[item.id]?.url !== candidate.url) throw new Error('not saved');
     // The first copy is the one from before this operation.
-    record.items[item.id] = { ...change, before: record.items[item.id]?.before ?? change.before };
+    record.items[item.id] = { ...change, before: item.id in record.items ? record.items[item.id].before : change.before };
     outcome.saved += 1;
     for (const id of closable) {
       const tab = await chrome.tabs.get(id).catch(() => null);
@@ -203,7 +206,7 @@ async function closeApproved(approved, keep, waitForSummary) {
         outcome.kept += 1;
         continue;
       }
-      record.tabs.push({ id, url: tab.url, windowId: tab.windowId, index: tab.index });
+      record.tabs.push({ id, item: item.id, url: tab.url, windowId: tab.windowId, index: tab.index });
       if (await closeTab(id)) outcome.closed += 1;
       else outcome.kept += 1;
     }

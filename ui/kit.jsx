@@ -140,7 +140,12 @@ export function useKeepFocus(ref) {
   useLayoutEffect(() => {
     if (!last.current || document.activeElement !== document.body) return;
     const now = rows();
-    if (!now.length || now.some((row) => row.dataset.slide === last.current.id)) return;
+    if (!now.length) {
+      last.current = null;
+      document.querySelector('main').focus({ preventScroll: true });
+      return;
+    }
+    if (now.some((row) => row.dataset.slide === last.current.id)) return;
     now[Math.min(last.current.at, now.length - 1)].querySelector('[data-row]').focus();
   });
   return {

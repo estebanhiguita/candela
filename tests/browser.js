@@ -109,6 +109,7 @@ try {
   });
 
   const tabs = {};
+  let question;
   await step('opens invented tabs', async () => {
     for (const address of Object.keys(PAGES)) {
       if (address.startsWith('otro')) continue;
@@ -122,7 +123,7 @@ try {
     await tabs.controlado.locator('input').fill('ana');
     await tabs.pregunta.bringToFront();
     await tabs.pregunta.getByRole('button').click();
-    tabs.pregunta.on('dialog', () => {});
+    tabs.pregunta.on('dialog', (dialog) => { question = dialog; });
     await tabs.dormida.bringToFront();
     await dashboard.bringToFront();
     await worker.evaluate(async () => {
@@ -224,7 +225,8 @@ try {
 
   await step('undo opens the tabs again and saves nothing', async () => {
     // The owner agrees to leave the page that asked, after it was counted as open.
-    await tabs.pregunta.close({ runBeforeUnload: false });
+    await question.accept();
+    await until(async () => !(await isOpen('pregunta')), 'left');
     const before = (await urls()).length;
     // A window opened later still offers it.
     await dashboard.reload();
@@ -232,8 +234,9 @@ try {
     await dashboard.keyboard.press('z');
     await dashboard.getByText('8 pestañas abiertas otra vez.').waitFor();
     assert.equal((await urls()).length, before + 8);
-    assert.ok(await isOpen('pregunta'));
-    assert.ok((await urls()).some((url) => url?.includes('session_id=SECRETO')), 'with their exact address');
+    // A tab that is still loading does not show its address yet.
+    await until(() => isOpen('pregunta'), 'page that asked');
+    await until(async () => (await urls()).some((url) => url?.includes('session_id=SECRETO')), 'exact address');
     const { items, candidates, dismissed } = await state();
     assert.deepEqual([Object.keys(items).length, candidates.map((c) => c.title), Object.keys(dismissed).length], [0, ['Recetas de pan sin amasar'], 0]);
     assert.ok(!JSON.stringify(await worker.evaluate(() => chrome.storage.local.get())).includes('SECRETO'));
