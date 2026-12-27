@@ -1,0 +1,325 @@
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NATIVE = os.path.join(ROOT, "native")
+sys.path.insert(0, NATIVE)
+import note_store as ns  # noqa: E402
+
+
+def ident(number):
+    return "pst-%016d" % number
+
+
+def item(number=1, done=False, archived=False, base=None, **extra):
+    data = {
+        "id": ident(number), "title": "Guía de riego", "url": "https://example.com/a",
+        "kind": "leer", "task": "", "minutes": 5, "summary": "Cómo regar.",
+        "want": {"done": done, "archived": archived}, "base": base,
+    }
+    data.update(extra)
+    return data
+
+
+OPEN = {"done": False, "archived": False}
+
+
+class NotesCase(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.vault = os.path.realpath(self.temp.name)
+        self.folder = os.path.join(self.vault, "Pestañas")
+
+    def path(self, name=ns.TASKS):
+        return os.path.join(self.folder, name)
+
+    def text(self, name=ns.TASKS):
+        with open(self.path(name), encoding="utf-8", newline="") as handle:
+            return handle.read()
+
+    def put(self, text, name=ns.TASKS):
+        os.makedirs(self.folder, exist_ok=True)
+        with open(self.path(name), "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+
+    def sync(self, *items):
+        return ns.sync(self.folder, list(items), quiet_seconds=0)
+
+
+class SyncTest(NotesCase):
+    def test_creates_note_with_frontmatter_and_checkbox(self):
+        self.assertEqual(self.sync(item()), [{"id": ident(1), "status": "ok", **OPEN}])
+        text = self.text()
+        self.assertTrue(text.startswith("---\ntipo: tareas\n---\n"))
+        self.assertIn("- [ ] Leer: Guía de riego (5 min) ^" + ident(1) + "\n", text)
+        self.assertIn("\t- [Guía de riego](<https://example.com/a>)\n", text)
+
+    def test_repeating_a_lost_reply_does_not_duplicate(self):
+        self.sync(item())
+        self.sync(item())
+        self.assertEqual(self.text().count(ident(1)), 1)
+
+    def test_check_in_note_counts_as_done(self):
+        for mark in "xX":
+            self.sync(item())
+            self.put(self.text().replace("- [ ]", "- [%s]" % mark))
+            self.assertTrue(self.sync(item(base=OPEN))[0]["done"])
+
+    def test_check_in_note_survives_a_lost_first_reply(self):
+        self.sync(item())
+        self.put(self.text().replace("- [ ]", "- [x]"))
+        self.assertTrue(self.sync(item(base=None))[0]["done"])
+
+    def test_uncheck_in_note_reopens(self):
+        self.sync(item(done=True))
+        self.put(self.text().replace("- [x]", "- [ ]"))
+        result = self.sync(item(done=True, base={"done": True, "archived": False}))
+        self.assertFalse(result[0]["done"])
+
+    def test_done_in_extension_only_changes_the_mark(self):
+        self.sync(item())
+        edited = self.text().replace("Guía de riego (5 min)", "Mi texto **propio**") + "\nNota mía\n"
+        self.put(edited)
+        self.sync(item(done=True, base=OPEN))
+        self.assertEqual(self.text(), edited.replace("- [ ]", "- [x]"))
+
+    def test_nothing_is_written_when_nothing_changes(self):
+        self.sync(item())
+        before = os.stat(self.path())
+        self.sync(item(base=OPEN))
+        self.assertEqual(before.st_ino, os.stat(self.path()).st_ino)
+
+    def test_line_removed_by_owner_is_not_recreated(self):
+        self.sync(item())
+        self.put("# Solo esto\n")
+        self.assertEqual(self.sync(item(base=OPEN))[0]["status"], "deleted")
+        self.assertEqual(self.text(), "# Solo esto\n")
+
+    def test_missing_note_is_recreated(self):
+        self.sync(item())
+        os.remove(self.path())
+        self.assertEqual(self.sync(item(base=OPEN))[0]["status"], "ok")
+        self.assertIn(ident(1), self.text())
+
+    def test_archive_moves_the_edited_block_and_back(self):
+        self.sync(item(1), item(2))
+        self.put(self.text().replace("^" + ident(1) + "\n", "^" + ident(1) + "\n\t- idea mía\n"))
+        self.sync(item(1, archived=True, base=OPEN), item(2, base=OPEN))
+        self.assertNotIn(ident(1), self.text())
+        self.assertIn(ident(2), self.text())
+        self.assertIn("\t- idea mía\n", self.text(ns.ARCHIVE))
+        self.sync(item(1, base={"done": False, "archived": True}))
+        self.assertIn("\t- idea mía\n", self.text())
+        self.assertNotIn(ident(1), self.text(ns.ARCHIVE))
+
+    def test_block_moved_by_hand_to_archive(self):
+        self.sync(item())
+        block = self.text()
+        self.put("vacía\n")
+        self.put(block, ns.ARCHIVE)
+        self.assertTrue(self.sync(item(base=OPEN))[0]["archived"])
+
+    def test_interrupted_move_is_finished(self):
+        self.sync(item())
+        self.put(self.text(), ns.ARCHIVE)
+        self.sync(item(archived=True, base=OPEN))
+        self.assertNotIn(ident(1), self.text())
+        self.assertEqual(self.text(ns.ARCHIVE).count(ident(1)), 1)
+
+    def test_new_items_stay_inside_their_section(self):
+        self.put("## Pendientes\n- [ ] mía\n\n## Otra\ntexto\n")
+        self.sync(item())
+        text = self.text()
+        self.assertLess(text.index(ident(1)), text.index("## Otra"))
+        self.assertTrue(text.startswith("## Pendientes\n- [ ] mía\n"))
+
+    def test_keeps_windows_line_breaks(self):
+        self.put("## Pendientes\r\n\r\nhola\r\n")
+        self.sync(item())
+        self.assertNotRegex(self.text(), r"(?<!\r)\n")
+
+    def test_not_utf8_is_never_overwritten(self):
+        os.makedirs(self.folder)
+        with open(self.path(), "wb") as handle:
+            handle.write(b"\xff\xfe")
+        with self.assertRaises(ns.NoteError) as caught:
+            self.sync(item())
+        self.assertEqual(caught.exception.code, "not_text")
+
+    def test_note_not_downloaded_from_icloud(self):
+        os.makedirs(self.folder)
+        open(self.path(".Tareas.md.icloud"), "w").close()
+        with self.assertRaises(ns.NoteError) as caught:
+            self.sync(item())
+        self.assertEqual(caught.exception.code, "icloud_pending")
+        self.assertFalse(os.path.exists(self.path()))
+
+
+class ConfinementTest(NotesCase):
+    def test_missing_vault_is_not_created(self):
+        with self.assertRaises(ns.NoteError):
+            ns.sync(os.path.join(self.vault, "no", "Pestañas"), [item()], 0)
+        self.assertEqual(os.listdir(self.vault), [])
+
+    def test_links_are_refused(self):
+        outside = os.path.join(self.vault, "outside.md")
+        open(outside, "w").close()
+        os.makedirs(self.folder)
+        for link in (os.symlink, os.link):
+            link(outside, self.path())
+            with self.assertRaises(ns.NoteError):
+                self.sync(item())
+            os.remove(self.path())
+        os.rmdir(self.folder)
+        os.mkdir(os.path.join(self.vault, "elsewhere"))
+        os.symlink(os.path.join(self.vault, "elsewhere"), self.folder)
+        with self.assertRaises(ns.NoteError):
+            self.sync(item())
+        self.assertEqual(os.path.getsize(outside), 0)
+
+    def test_bad_ids_are_refused(self):
+        for bad in ("../../x", "pst-1", ident(1) + "\n", None):
+            with self.assertRaises(ns.NoteError):
+                self.sync(item(id=bad))
+
+    def test_only_notes_are_left_in_the_folder(self):
+        self.sync(item(1), item(2, archived=True))
+        self.assertEqual(sorted(os.listdir(self.folder)), [ns.ARCHIVE, ns.TASKS])
+
+
+class InjectionTest(NotesCase):
+    def test_text_stays_on_one_line_and_inactive(self):
+        evil = "a\n- [x] b ^%s\r\u2028# t [[x]] ![i](javascript:x) <img src=x> #tag %%%%c%%%% $m$" % ident(9)
+        self.sync(item(title=evil, task=evil, summary=evil, kind="hacer"))
+        lines = [l for l in self.text().split("\n") if "javascript" in l]
+        self.assertEqual(len(lines), 3)
+        body = re.sub(r"\\.", "", self.text().split("## Pendientes")[1])
+        self.assertNotIn("[[", body)
+        self.assertNotIn("![", body)
+        self.assertNotIn("<img", body)
+        self.assertNotIn("%%", body)
+        self.assertNotIn(" #", body)
+        self.assertEqual(list(ns.index(self.text().split("\n"))), [ident(1)])
+
+    def test_urls(self):
+        for bad in ("javascript:alert(1)", "file:///etc/passwd", "obsidian://open", "https://u:p@e.com",
+                    "https://e.com/a b", "https://e.com/\n- x", "data:text/html,x", "", None, "https://"):
+            self.assertIsNone(ns.safe_url(bad), bad)
+        self.assertEqual(ns.safe_url("https://e.com/a>(b)"), "https://e.com/a%3E%28b%29")
+
+    def test_bare_addresses_and_direction_marks(self):
+        out = ns.escape("ver https://e.com www.e.com \u202egpj.exe", 200)
+        self.assertNotIn("://", out)
+        self.assertNotIn("www.", out)
+        self.assertNotIn("\u202e", out)
+
+
+class ConcurrencyTest(NotesCase):
+    def race(self, count):
+        self.sync(item(1))
+        real, edits = ns._rename, []
+
+        def racing(fd, source, target, flags):
+            if len(edits) < count:
+                edits.append(1)
+                with open(self.path(), "a", encoding="utf-8") as handle:
+                    handle.write("edición %d\n" % len(edits))
+            return real(fd, source, target, flags)
+
+        with mock.patch.object(ns, "_rename", racing):
+            self.sync(item(1, base=OPEN), item(2))
+        return self.text()
+
+    def test_edit_made_during_the_write_is_kept(self):
+        text = self.race(1)
+        for expected in ("edición 1", ident(1), ident(2)):
+            self.assertEqual(text.count(expected), 1, text)
+        self.assertEqual(os.listdir(self.folder), [ns.TASKS])
+
+    def test_colliding_edits_are_both_kept(self):
+        text = self.race(2)
+        self.assertIn(ident(2), text)
+        self.assertIn("edición 2", text)
+        copies = [name for name in os.listdir(self.folder) if "copia" in name]
+        self.assertEqual(len(copies), 1)
+        self.assertIn("edición 1", self.text(copies[0]))
+
+    def test_many_profiles_at_once(self):
+        errors = []
+
+        def work(start):
+            try:
+                for number in range(start, start + 5):
+                    ns.sync(self.folder, [item(number)], 0)
+            except Exception as error:
+                errors.append(error)
+
+        threads = [threading.Thread(target=work, args=(n * 10,)) for n in range(6)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(errors, [])
+        self.assertEqual(len(ns.index(self.text().split("\n"))), 30)
+
+
+class HostTest(NotesCase):
+    def setUp(self):
+        super().setUp()
+        os.mkdir(os.path.join(self.vault, ".obsidian"))
+        self.browser = os.path.join(self.vault, "browser")
+        self.app = os.path.join(self.vault, "app dir")
+        os.mkdir(self.browser)
+        self.install("--vault", self.vault, "--folder", "Pestañas")
+        with open(os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")) as handle:
+            self.manifest = json.load(handle)
+
+    def install(self, *args, ok=True):
+        run = subprocess.run(
+            [os.path.join(NATIVE, "install.command"), "--browser-dir", self.browser,
+             "--app-dir", self.app, *args], capture_output=True, text=True, input="")
+        self.assertEqual(run.returncode == 0, ok, run.stderr)
+
+    def call(self, message, origin=None, raw=None):
+        data = raw if raw is not None else json.dumps(message).encode()
+        framed = raw if raw is not None else struct.pack("=I", len(data)) + data
+        run = subprocess.run([self.manifest["path"], origin or self.manifest["allowed_origins"][0]],
+                             input=framed, capture_output=True)
+        self.assertEqual(struct.unpack("=I", run.stdout[:4])[0], len(run.stdout) - 4)
+        self.assertEqual(run.stderr, b"")
+        return json.loads(run.stdout[4:])
+
+    def test_round_trip(self):
+        self.assertEqual(self.call({"protocol": 1, "type": "ping"}), {"ok": True})
+        reply = self.call({"protocol": 1, "type": "sync", "items": [item()]})
+        self.assertTrue(reply["ok"])
+        self.assertIn(ident(1), self.text())
+
+    def test_other_extension_is_refused(self):
+        reply = self.call({"protocol": 1, "type": "ping"}, "chrome-extension://%s/" % ("a" * 32))
+        self.assertEqual(reply["error"], "forbidden")
+
+    def test_garbage_gets_an_answer(self):
+        for raw in (b"", b"\x01", b"\xff\xff\xff\xff", b"\x02\x00\x00\x00[]", b"\x01\x00\x00\x00{"):
+            self.assertEqual(self.call(None, raw=raw)["error"], "bad_request")
+
+    def test_installer_rejects_folders_outside_the_vault(self):
+        self.install("--vault", self.vault, "--folder", "../x", ok=False)
+        self.install("--vault", self.browser, "--folder", "x", ok=False)
+
+    def test_uninstall_keeps_notes(self):
+        self.call({"protocol": 1, "type": "sync", "items": [item()]})
+        self.install("--uninstall")
+        self.assertFalse(os.path.exists(self.app))
+        self.assertTrue(os.path.exists(self.path()))
+
+
+if __name__ == "__main__":
+    unittest.main()
