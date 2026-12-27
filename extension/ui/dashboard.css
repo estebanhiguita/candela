@@ -1,0 +1,53 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f6f5, #111816);
+  --card: light-dark(#ffffff, #1a2320);
+  --ink: light-dark(#16211d, #e6eeeb);
+  --soft: light-dark(#51605a, #a0b0a9);
+  --line: light-dark(#d8e0dc, #2d3935);
+  --accent: light-dark(#0b6b4f, #5fd0a8);
+  --on-accent: light-dark(#ffffff, #08241b);
+  --do: light-dark(#8a4b00, #f2b566);
+  --look: light-dark(#2b5599, #92b7f0);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+/* Chrome shrinks the text of extension pages unless the body sets its own size. */
+body { margin: 0; font-size: 16px; background: var(--bg); color: var(--ink); }
+header, main { max-width: 760px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: center; gap: 32px; flex-wrap: wrap; padding-top: 28px; }
+header strong { font-size: 18px; }
+nav { display: flex; gap: 4px; flex-wrap: wrap; }
+nav a { padding: 6px 12px; border-radius: 8px; color: var(--soft); text-decoration: none; }
+nav a:hover { color: var(--ink); }
+nav a[aria-current] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+main { padding-bottom: 120px; outline: none; }
+h1 { font-size: 28px; line-height: 1.2; margin: 44px 0 6px; text-wrap: balance; }
+h2 { font-size: 17px; margin: 32px 0 8px; }
+p { margin: 0 0 12px; }
+.soft { color: var(--soft); }
+.small { font-size: 14px; }
+.list { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow-wrap: anywhere; }
+.card h3 { margin: 4px 0; font-size: 17px; line-height: 1.35; }
+.card .summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 6px 0 0; }
+.meta { display: flex; gap: 6px 12px; flex-wrap: wrap; font-size: 14px; color: var(--soft); }
+.kind { font-weight: 600; color: var(--accent); }
+.kind.hacer { color: var(--do); }
+.kind.consultar { color: var(--look); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.row { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.row > div { min-width: 0; }
+button { font: inherit; font-size: 15px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--soft); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.bar { position: sticky; bottom: 16px; margin-top: 20px; padding: 14px 18px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgb(0 0 0 / .12); }
+.note { border-left: 3px solid var(--accent); padding: 2px 0 2px 14px; margin: 24px 0; }
+.note p { margin-bottom: 8px; }
+label { display: block; font-weight: 600; margin: 20px 0 4px; }
+input, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+input { width: 90px; }
+textarea { width: 100%; min-height: 220px; font: 14px/1.5 ui-monospace, monospace; }
+#notice { position: fixed; bottom: 24px; left: 50%; translate: -50% 0; margin: 0; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 10px; background: var(--ink); color: var(--bg); }

@@ -1,3 +1,106 @@
-# Pestañas Chrome
+# Pestañas
 
-Personal Chrome extension that collects forgotten tabs, summarizes them on the device and turns them into tasks in Obsidian.
+A personal Chrome extension for people who leave tabs open "to read later". It
+collects the ones you have not looked at for three days, summarizes them on your
+Mac, closes them when you say so, and proposes up to three each morning. Tasks
+are kept in an Obsidian note. The interface and the notes are in Spanish.
+
+| Por cerrar | Hoy |
+|---|---|
+| ![Review list](docs/screenshots/por-cerrar.png) | ![Daily proposals](docs/screenshots/hoy.png) |
+
+## Install
+
+Needs macOS and Chrome 138 or later. There is no build step.
+
+1. Download this repository and keep the folder in a permanent place.
+2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load
+   unpacked** and select the `extension` folder. Repeat in each Chrome profile
+   where you want it.
+3. Optional, for Obsidian: double-click `native/install.command`. It asks for
+   your vault and for a folder inside it, such as `Pestañas` or
+   `Personal/Pestañas`. The parent folder must exist. It needs the Python that
+   comes with Apple's command line tools (`xcode-select --install`).
+4. In the extension, open **Ajustes** and press **Comprobar ahora**.
+5. If **Activar resúmenes** appears, press it once. Chrome then downloads its
+   model.
+
+Without step 3 everything else works, and what should be written waits.
+
+To update, replace the files, reload the extension and run the installer again.
+To remove the local program, run `native/install.command --uninstall`; the notes
+stay. Removing the extension from Chrome deletes what it stored, but not the notes.
+
+## How it behaves
+
+- **Left out:** pinned tabs, tabs playing sound, the visible tab of each window,
+  incognito, Chrome pages, private sites (editable list) and pages with something
+  written in them. If that cannot be determined, the tab is left out too. This
+  includes PDFs and pages with a frame that does not answer.
+- **Unloaded tabs:** Chrome unloads idle tabs long before three days. The
+  extension checks each tab when you leave it and keeps the answer. Tabs that
+  were already unloaded when you installed it must be looked at once.
+- **Closing:** only the tabs on the list you approved, after they are stored, and
+  after checking again that they have not changed.
+- **Notes:** `Tareas.md` has one checkbox per page and `Archivo.md` holds the
+  archived ones. Ticking a box in Obsidian marks the page as done; deleting its
+  line archives it in the extension. Your edits are kept: only the checkbox mark
+  changes, or the whole block moves to the other note. Keep the `^pst-…` code at
+  the end of a line, which is what links it to the extension. The note is read
+  every half hour and whenever you open the extension.
+- **Not piling up:** what you ignore for 30 days is archived, never deleted.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| Read and change data on all websites | To see the address, title and last visit of tabs, check for unsaved writing and read the text to summarize. Nothing in the page is changed. Private sites on your list are never read. |
+| `scripting` | To run that check inside the page. |
+| `storage` | To keep saved pages and settings in this Chrome profile. |
+| `alarms` | To check every half hour and once each morning. |
+| `nativeMessaging` | To talk to the optional local program that writes the notes. |
+
+It does not ask for history, bookmarks, downloads or notifications.
+
+## Privacy
+
+- The extension makes no network requests, and its security policy blocks them.
+  There is no server, account or analytics.
+- Summaries use Chrome's built-in AI, which runs on the device. Chrome itself
+  downloads the model. See the
+  [Summarizer API](https://developer.chrome.com/docs/ai/summarizer-api) and
+  [Prompt API](https://developer.chrome.com/docs/ai/prompt-api) documentation.
+- The beginning of each readable page is stored in the Chrome profile while its
+  tab is open, because it could not be read once unloaded. It is deleted when the
+  tab closes, or when its summary is ready if you had already saved it.
+- If your vault is in iCloud or another sync service, that service receives the
+  notes, with titles, addresses and summaries.
+- Obvious session tokens are removed from saved addresses. An unusual one may
+  remain.
+- The local program opens no ports, only answers this extension, and only uses
+  the two notes in the chosen folder. Your folder is stored in
+  `~/Library/Application Support/Pestanas Chrome/config.json`.
+- Page content is treated as untrusted: it is shown as plain text and escaped in
+  the notes.
+
+## Built-in AI requirements
+
+Summaries need Chrome's on-device model: at the time of writing, macOS 13 or
+later, 22 GB of free disk space, and either more than 4 GB of video memory or
+16 GB of RAM with 4 cores. Otherwise pages are saved with their own description
+and marked "Sin resumen".
+
+## Development
+
+```sh
+npm test                # rules, note writer and local program
+npm install             # only for the browser test
+npm run test:browser    # separate Chromium, temporary profile and vault
+```
+
+The browser test uses the newest Chromium in Playwright's cache, or the one in
+`CHROMIUM`. The built-in AI is replaced there by a stand-in.
+
+## License
+
+[MIT](LICENSE)

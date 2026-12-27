@@ -1,0 +1,180 @@
+// Finds forgotten tabs, and closes them only on request and once saved.
+import { saveCandidate } from './items.js';
+import { probe } from './probe.js';
+import { exclusion, isReadable, isSensitive, lastSeen } from './rules.js';
+import { load, update } from './store.js';
+import { guess, oneLine } from './text.js';
+import { cleanUrl, urlKey } from './url.js';
+
+const PROBE = 'probe:';
+
+export async function getSeen() {
+  return (await chrome.storage.session.get('seen')).seen ?? {};
+}
+
+/** Remember that these tabs were on screen just now. */
+export function markSeen(ids) {
+  return navigator.locks.request('seen', async () => {
+    const seen = await getSeen();
+    for (const id of ids) seen[id] = Date.now();
+    await chrome.storage.session.set({ seen });
+  });
+}
+
+async function groupByUrl(tabs) {
+  const groups = new Map();
+  for (const tab of tabs) {
+    const key = await urlKey(tab.url);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(tab);
+  }
+  return groups;
+}
+
+const isFresh = (record, tabs, seen, now) =>
+  Boolean(record) && tabs.every((tab) => lastSeen(tab, seen, now) <= record.at);
+
+/**
+ * Look into tabs right after the owner leaves them, while still loaded: Chrome
+ * unloads tabs long before three days pass, and an unloaded page cannot be
+ * checked. The answer stays valid until some tab with that address is seen again.
+ */
+export async function probeTabs(tabs, settings) {
+  const seen = await getSeen();
+  const groups = [...(await groupByUrl(tabs.filter((tab) => isReadable(tab, settings))))];
+  const stored = await chrome.storage.local.get(groups.map(([key]) => PROBE + key));
+  const work = groups.filter(([key, group]) =>
+    !group.some((tab) => tab.active) && !isFresh(stored[PROBE + key], group, seen, Date.now()));
+  for (let at = 0; at < work.length; at += 5) {
+    await Promise.all(work.slice(at, at + 5).map(async ([key, group]) => {
+      const started = Date.now();
+      const answers = await Promise.all(group.map((tab) => probe(tab)));
+      if (answers.some((answer) => answer.state === 'unknown')) {
+        await chrome.storage.local.remove(PROBE + key);
+        return;
+      }
+      const draft = answers.some((answer) => answer.state === 'draft');
+      const record = draft ? { at: started, state: 'draft' } : { at: started, ...answers[0] };
+      await chrome.storage.local.set({ [PROBE + key]: record });
+    }));
+  }
+}
+
+/** Forget what was read from tabs that are gone or became sensitive. */
+async function pruneProbes(keys) {
+  const all = await chrome.storage.local.getKeys();
+  const old = all.filter((name) => name.startsWith(PROBE) && !keys.has(name.slice(PROBE.length)));
+  if (old.length) await chrome.storage.local.remove(old);
+}
+
+function toCandidate(key, tabs, page, seenAt) {
+  const url = cleanUrl(tabs[0].url);
+  const title = oneLine(page.title || tabs[0].title, 200) || 'Sin título';
+  return {
+    key, url, title, tabIds: tabs.map((tab) => tab.id), seenAt, words: page.words, text: page.text,
+    summary: oneLine(page.description, 280), noSummary: true, ai: 'pending',
+    ...guess({ url, title, words: page.words }),
+  };
+}
+
+export async function scan() {
+  const tabs = await chrome.tabs.query({});
+  const { settings } = await load();
+  await probeTabs(tabs, settings);
+  const readable = await groupByUrl(tabs.filter((tab) => isReadable(tab, settings)));
+  await pruneProbes(readable);
+
+  const seen = await getSeen();
+  const now = Date.now();
+  const stored = await chrome.storage.local.get([...readable.keys()].map((key) => PROBE + key));
+  const found = [];
+  const skipped = { draft: 0, unknown: 0 };
+  for (const [key, group] of readable) {
+    const stale = group.filter((tab) => !exclusion(tab, { seen, now, settings }));
+    if (!stale.length) continue;
+    const record = stored[PROBE + key];
+    if (!isFresh(record, group, seen, now)) skipped.unknown += stale.length;
+    else if (record.state === 'draft') skipped.draft += stale.length;
+    else found.push(toCandidate(key, stale, record.page, Math.max(...stale.map((t) => lastSeen(t, seen, now)))));
+  }
+  await update((state) => {
+    const before = new Map(state.candidates.map((candidate) => [candidate.key, candidate]));
+    for (const key of Object.keys(state.dismissed)) if (!readable.has(key)) delete state.dismissed[key];
+    state.candidates = found
+      .filter((candidate) => !(state.dismissed[candidate.key] >= candidate.seenAt))
+      .map((candidate) => {
+        const old = before.get(candidate.key);
+        return old?.text === candidate.text ? { ...old, tabIds: candidate.tabIds, seenAt: candidate.seenAt } : candidate;
+      });
+    state.skipped = skipped;
+  });
+}
+
+/** Check again, at the moment of closing, that nothing changed since the list was shown. */
+async function stillClosable(id, key, settings) {
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  if (!tab || (await urlKey(tab.url ?? '')) !== key) return false;
+  const seen = await getSeen();
+  if (exclusion(tab, { seen, now: Date.now(), settings })) return false;
+  if (tab.discarded || tab.frozen || tab.status !== 'complete') {
+    const record = (await chrome.storage.local.get(PROBE + key))[PROBE + key];
+    return record?.state === 'clean' && lastSeen(tab, seen, Date.now()) <= record.at;
+  }
+  return (await probe(tab)).state === 'clean';
+}
+
+/**
+ * Save and close what the owner approved. `approved` lists the exact tabs that
+ * were on screen, so anything found later is never closed.
+ */
+export async function saveAndClose(approved, waitForSummary) {
+  const outcome = { saved: 0, closed: 0, kept: 0 };
+  for (const { key, tabIds } of approved) {
+    const state = await load();
+    const candidate = state.candidates.find((entry) => entry.key === key);
+    const ids = (candidate?.tabIds ?? []).filter((id) => tabIds.includes(id));
+    const checks = await Promise.all(ids.map((id) => stillClosable(id, key, state.settings)));
+    const closable = ids.filter((_, at) => checks[at]);
+    outcome.kept += tabIds.length - closable.length;
+    if (!closable.length) {
+      await update((s) => { s.candidates = s.candidates.filter((entry) => entry.key !== key); });
+      continue;
+    }
+    // Leaves the list and enters the saved pages in one write.
+    const item = await update((s) => {
+      const current = s.candidates.find((entry) => entry.key === key) ?? candidate;
+      s.candidates = s.candidates.filter((entry) => entry.key !== key);
+      return saveCandidate(s, current, Date.now(), waitForSummary);
+    });
+    if ((await load()).items[item.id]?.url !== candidate.url) throw new Error('not saved');
+    outcome.saved += 1;
+    for (const id of closable) {
+      const tab = await chrome.tabs.get(id).catch(() => null);
+      const context = { seen: await getSeen(), now: Date.now(), settings: state.settings };
+      if (!tab || (await urlKey(tab.url ?? '')) !== key || exclusion(tab, context)) {
+        outcome.kept += 1;
+        continue;
+      }
+      await chrome.tabs.remove(id);
+      outcome.closed += 1;
+    }
+  }
+  return outcome;
+}
+
+export function dismiss(key) {
+  return update((state) => {
+    state.candidates = state.candidates.filter((entry) => entry.key !== key);
+    state.dismissed[key] = Date.now();
+  });
+}
+
+/** Drop everything already read from sites that were just marked as sensitive. */
+export async function forgetSensitive() {
+  const { settings } = await load();
+  const tabs = await chrome.tabs.query({});
+  await pruneProbes(await groupByUrl(tabs.filter((tab) => isReadable(tab, settings))));
+  await update((state) => {
+    state.candidates = state.candidates.filter((c) => !isSensitive(c.url, settings.sensitive));
+  });
+}

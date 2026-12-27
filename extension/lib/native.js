@@ -1,0 +1,46 @@
+import { applyNote, toMessage, toSync } from './items.js';
+import { load, update } from './store.js';
+
+const HOST = 'dev.pestanas.notes';
+const BATCH = 200;
+
+async function send(message) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), 60_000);
+  });
+  try {
+    const call = chrome.runtime.sendNativeMessage(HOST, { protocol: 1, ...message });
+    const reply = await Promise.race([call, late]);
+    return reply?.ok ? reply : { ok: false, error: reply?.error ?? 'internal' };
+  } catch (error) {
+    const text = String(error?.message);
+    if (/not found/i.test(text)) return { ok: false, error: 'not_installed' };
+    return { ok: false, error: text === 'timeout' ? 'timeout' : 'host_failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Bring the note and the saved pages together. What fails stays waiting. */
+export function syncNotes() {
+  return navigator.locks.request('notes', async () => {
+    const messages = toSync(await load(), Date.now()).map(toMessage);
+    let reply = messages.length ? { ok: true } : await send({ type: 'ping' });
+    for (let at = 0; reply.ok && at < messages.length; at += BATCH) {
+      const batch = messages.slice(at, at + BATCH);
+      reply = await send({ type: 'sync', items: batch });
+      if (!reply.ok || !Array.isArray(reply.results)) break;
+      const byId = new Map(reply.results.map((result) => [result.id, result]));
+      await update((state) => {
+        for (const sent of batch) {
+          if (byId.has(sent.id)) applyNote(state, sent, byId.get(sent.id), Date.now());
+        }
+      });
+    }
+    await update((state) => {
+      state.host = { ok: reply.ok, error: reply.ok ? '' : reply.error, at: Date.now() };
+    });
+    return reply.ok;
+  });
+}
