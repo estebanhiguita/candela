@@ -1,0 +1,203 @@
+import { render } from 'preact';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
+import { isPending, UNDO_TIME } from '../extension/lib/items.js';
+import { load } from '../extension/lib/store.js';
+import { Button, plural, useKeys } from './kit.jsx';
+import { Review } from './review.jsx';
+import { Saved } from './saved.jsx';
+import { Settings } from './settings.jsx';
+import { Today } from './today.jsx';
+
+const popup = location.search === '?popup';
+const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', ajustes: 'Ajustes' };
+document.documentElement.classList.toggle('popup', popup);
+
+const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
+const todayCount = (state) => state.daily.ids.filter((id) => {
+  const item = state.items[id];
+  return item && isPending(item) && item.snoozeUntil <= Date.now();
+}).length;
+
+function routeFrom(state) {
+  const name = location.hash.slice(1);
+  if (Object.hasOwn(NAMES, name)) return name;
+  // The popup opens on what needs an answer.
+  return popup && state.candidates.length ? 'cerrar' : 'hoy';
+}
+
+function Shortcuts({ dialog }) {
+  const rows = [
+    ['Cambiar de sección', '1', '2', '3', '4'], ['Deshacer lo último', 'Z'], ['Guardar y cerrar la lista', '⌘ ↵'],
+    ['Moverse por una lista', '↑', '↓'], ['Marcar o desmarcar', 'espacio'], ['Marcar varias seguidas', '⇧ clic'], ['Marcar todas o ninguna', 'A'],
+    ['Abrir la página', '↵'], ['Ya está', 'E'], ['Posponer 3 días', 'P'], ['Soltar', 'S'], ['Volver a pendientes', 'V'],
+    ['Buscar en lo guardado', '/'],
+  ];
+  return (
+    <dialog ref={dialog} aria-labelledby="keys-title" onClick={(event) => event.target === event.currentTarget && event.currentTarget.close()}>
+      <div>
+        <h2 id="keys-title">Atajos de teclado</h2>
+        <dl>{rows.map(([name, ...keys]) => <div key={name}><dt>{name}</dt><dd>{keys.map((key) => <kbd key={key}>{key}</kbd>)}</dd></div>)}</dl>
+        <Button onPress={() => dialog.current.close()}>Cerrar</Button>
+      </div>
+    </dialog>
+  );
+}
+
+function App({ first }) {
+  const [state, setState] = useState(first);
+  const [route, setRoute] = useState(() => routeFrom(first));
+  const [ai, setAi] = useState({ summarizer: 'unavailable', model: 'unavailable' });
+  const [progress, setProgress] = useState(null);
+  const [toast, setToast] = useState(null);
+  const main = useRef();
+  const dialog = useRef();
+  const timer = useRef();
+  const { shortcuts } = state.settings;
+  const ready = isReady(ai);
+
+  const say = useCallback((text, undo) => {
+    clearTimeout(timer.current);
+    setToast({ text, undo });
+    timer.current = setTimeout(setToast, undo ? UNDO_TIME : 6000, null);
+  }, []);
+  const ask = useCallback(async (message) => {
+    const reply = await send(message);
+    if (reply?.ok) return { value: reply.value };
+    say('No se pudo completar. No se perdió nada; inténtalo de nuevo.');
+    return null;
+  }, [say]);
+  const summarize = useCallback(async () => {
+    if (await summarizePending(load)) send({ type: 'sync' });
+  }, []);
+
+  const go = useCallback((name) => {
+    history.replaceState(null, '', `#${name}`);
+    setRoute(name);
+    scrollTo(0, 0);
+    main.current.focus();
+  }, []);
+
+  useEffect(() => {
+    const change = async (changes, area) => {
+      if (area !== 'local' || !changes.state) return;
+      const next = await load();
+      setState(next);
+      if (next.candidates.some((c) => c.ai === 'pending')) summarize();
+    };
+    const hash = async () => {
+      setRoute(routeFrom(await load()));
+      main.current.focus();
+    };
+    chrome.storage.onChanged.addListener(change);
+    addEventListener('hashchange', hash);
+    availability().then(setAi);
+    send({ type: 'opened' }).then(summarize);
+    summarize();
+    return () => {
+      chrome.storage.onChanged.removeListener(change);
+      removeEventListener('hashchange', hash);
+    };
+  }, []);
+
+  const act = async (item, action, text) => {
+    const reply = await ask({ type: 'act', id: item.id, action });
+    if (reply && text) say(text, reply.value.undo);
+    return Boolean(reply);
+  };
+  const undo = async () => {
+    const token = toast?.undo;
+    if (!token) return;
+    setToast(null);
+    const reply = await ask({ type: 'undo', token });
+    if (!reply) return;
+    const { done, opened } = reply.value;
+    if (!done) say('Ya no se puede deshacer. Búscala en Guardadas.');
+    else say(opened ? `${plural(opened, 'pestaña abierta', 'pestañas abiertas')} otra vez.` : 'Deshecho.');
+  };
+  const close = async (chosen, keep) => {
+    const reply = await ask({
+      type: 'close', waitForSummary: ready, keep: keep.map((c) => c.key),
+      approved: chosen.map(({ key, tabIds }) => ({ key, tabIds })),
+    });
+    if (!reply) return;
+    const { closed, kept, undo: token } = reply.value;
+    const parts = [];
+    if (closed) parts.push(`${plural(closed, 'pestaña guardada y cerrada', 'pestañas guardadas y cerradas')}.`);
+    if (kept) parts.push(`${plural(kept, 'sigue abierta porque cambió', 'siguen abiertas porque cambiaron')}.`);
+    say(parts.join(' ') || 'Todas siguen abiertas.', token);
+    summarize();
+  };
+  const startAi = async () => {
+    // Called before anything else, while the click still counts.
+    const work = activate((loaded) => setProgress(loaded));
+    setProgress(0);
+    const ok = await work;
+    setProgress(null);
+    setAi(await availability());
+    say(ok ? 'Resúmenes activados.' : 'Chrome no pudo activar los resúmenes en este Mac.');
+    summarize();
+  };
+
+  useKeys({
+    1: () => go('hoy'), 2: () => go('cerrar'), 3: () => (popup ? null : go('guardadas')), 4: () => (popup ? null : go('ajustes')),
+    z: undo, '?': () => !popup && dialog.current.showModal(),
+  }, shortcuts);
+
+  const pending = [...state.candidates, ...Object.values(state.items)].filter((entry) => entry.ai === 'pending').length;
+  let notice = null;
+  if (progress !== null) {
+    notice = (
+      <div class="notice"><p id="download">Descargando el modelo de Chrome</p>
+        <progress aria-labelledby="download" max="1" value={progress || undefined} /></div>
+    );
+  } else if (!ready && canActivate(ai)) {
+    notice = (
+      <div class="notice"><p>Chrome puede resumir tus páginas dentro de este Mac. Descarga su modelo una sola vez, varios GB.</p>
+        {popup
+          ? <Button onPress={() => ask({ type: 'show', view: 'ajustes' }).then(() => window.close())}>Ver en Ajustes</Button>
+          : <button type="button" class="btn" onClick={startAi}>Activar resúmenes</button>}</div>
+    );
+  } else if (ready && pending && route === 'cerrar') {
+    notice = <p class="soft small loading working">{pending === 1 ? 'Falta 1 resumen.' : `Faltan ${pending} resúmenes.`}</p>;
+  }
+
+  const shared = { state, shortcuts, popup, ready, notice };
+  const counts = { hoy: todayCount(state), cerrar: state.candidates.length };
+  const routes = popup ? ['hoy', 'cerrar'] : Object.keys(NAMES);
+  return (
+    <>
+      <header>
+        <nav aria-label="Secciones">
+          {routes.map((name) => (
+            <a key={name} href={`#${name}`} aria-current={route === name ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(name); }}>
+              {NAMES[name]}{counts[name] > 0 && <span class="count">{counts[name]}</span>}
+              {name === 'ajustes' && !state.host.ok && state.host.error !== 'not_checked' && <span class="dot"><span class="sr">, Obsidian sin conectar</span></span>}
+            </a>
+          ))}
+        </nav>
+        {popup
+          ? <Button quiet onPress={() => ask({ type: 'show', view: route }).then(() => window.close())}>Ver completa</Button>
+          : <Button quiet hint={shortcuts && '?'} keys="?" onPress={() => dialog.current.showModal()}>Atajos</Button>}
+      </header>
+      <main ref={main} tabIndex={-1}>
+        {route === 'hoy' && <Today {...shared} act={act} go={go} />}
+        {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep })} scan={() => ask({ type: 'scan' }).then(summarize)} />}
+        {route === 'guardadas' && <Saved {...shared} act={act} />}
+        {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} />}
+      </main>
+      <div class="toast-area" role="status">
+        {toast && (
+          <div class="toast"><span>{toast.text}</span>
+            {toast.undo && <Button hint={shortcuts && 'Z'} keys="Z" onPress={undo}>Deshacer</Button>}</div>
+        )}
+      </div>
+      {!popup && <Shortcuts dialog={dialog} />}
+    </>
+  );
+}
+
+load().then((state) => {
+  render(<App first={state} />, document.body);
+  performance.mark('ready');
+});

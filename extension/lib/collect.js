@@ -1,5 +1,5 @@
 // Finds forgotten tabs, and closes them only on request and once saved.
-import { saveCandidate } from './items.js';
+import { saveCandidate, UNDO_TIME } from './items.js';
 import { probe } from './probe.js';
 import { DAY, exclusion, isReadable, isSensitive, lastSeen } from './rules.js';
 import { load, update } from './store.js';
@@ -10,7 +10,7 @@ const PROBE = 'probe:';
 const CLOSE_WAIT = 5000;
 
 /** Reading tabs, closing them and forgetting them never overlap. */
-const exclusive = (work) => navigator.locks.request('tabs', work);
+export const exclusive = (work) => navigator.locks.request('tabs', work);
 
 export async function getSeen() {
   return (await chrome.storage.session.get('seen')).seen ?? {};
@@ -138,6 +138,7 @@ async function findForgotten() {
       .filter((candidate) => candidate.tabIds.length && !(state.dismissed[candidate.key] >= candidate.seenAt))
       .map((candidate) => {
         const old = before.get(candidate.key);
+        candidate.keep = old?.keep === true;
         return old?.text === candidate.text ? { ...old, tabIds: candidate.tabIds, seenAt: candidate.seenAt } : candidate;
       });
     state.skipped = skipped;
@@ -159,16 +160,18 @@ async function stillClosable(id, key, settings) {
 
 /**
  * Save and close what the owner approved. `approved` lists the exact tabs that
- * were on screen, so anything found later is never closed.
+ * were on screen, so anything found later is never closed. `keep` lists what was
+ * on screen and stays open.
  */
-export const saveAndClose = (approved, waitForSummary) =>
-  exclusive(() => closeApproved(approved, waitForSummary));
+export const saveAndClose = (approved, keep, waitForSummary) =>
+  exclusive(() => closeApproved(approved, keep, waitForSummary));
 
-async function closeApproved(approved, waitForSummary) {
+async function closeApproved(approved, keep, waitForSummary) {
   const outcome = { saved: 0, closed: 0, kept: 0 };
+  const record = { items: {}, tabs: [], kept: await dismiss(keep) };
   for (const { key, tabIds } of approved) {
     const state = await load();
-    const candidate = state.candidates.find((entry) => entry.key === key);
+    const candidate = state.candidates.find((entry) => entry.key === key && !entry.keep);
     const ids = (candidate?.tabIds ?? []).filter((id) => tabIds.includes(id));
     const checks = await Promise.all(ids.map((id) => stillClosable(id, key, state.settings)));
     const closable = ids.filter((_, at) => checks[at]);
@@ -178,12 +181,14 @@ async function closeApproved(approved, waitForSummary) {
       continue;
     }
     // Leaves the list and enters the saved pages in one write.
-    const item = await update((s) => {
+    const { item, before } = await update((s) => {
       const current = s.candidates.find((entry) => entry.key === key) ?? candidate;
       s.candidates = s.candidates.filter((entry) => entry.key !== key);
       return saveCandidate(s, current, Date.now(), waitForSummary);
     });
     if ((await load()).items[item.id]?.url !== candidate.url) throw new Error('not saved');
+    // The first copy is the one from before this operation.
+    if (!(item.id in record.items)) record.items[item.id] = before;
     outcome.saved += 1;
     for (const id of closable) {
       const tab = await chrome.tabs.get(id).catch(() => null);
@@ -192,11 +197,19 @@ async function closeApproved(approved, waitForSummary) {
         outcome.kept += 1;
         continue;
       }
-      if (await closeTab(id)) outcome.closed += 1;
-      else outcome.kept += 1;
+      if (await closeTab(id)) {
+        outcome.closed += 1;
+        record.tabs.push({ url: tab.url, windowId: tab.windowId, index: tab.index });
+      } else outcome.kept += 1;
     }
   }
-  return outcome;
+  await update((s) => {
+    // Counted from here: closing may have taken a while.
+    for (const id of Object.keys(record.items)) {
+      if (s.items[id]) s.items[id].holdUntil = Date.now() + UNDO_TIME + 2000;
+    }
+  });
+  return { outcome, record };
 }
 
 /** A page may ask whether to leave it. Do not let that hold back the others. */
@@ -229,10 +242,19 @@ export async function listIsCurrent() {
   return (await load()).candidates.every((entry) => entry.tabIds.every((id) => open.has(id)));
 }
 
-export function dismiss(key) {
+/** Mark what stays open. Stored, because the popup forgets everything when it closes. */
+export function choose(keys, keep) {
   return update((state) => {
-    state.candidates = state.candidates.filter((entry) => entry.key !== key);
-    state.dismissed[key] = Date.now();
+    for (const entry of state.candidates) if (keys.includes(entry.key)) entry.keep = keep;
+  });
+}
+
+function dismiss(keys) {
+  return update((state) => {
+    const kept = state.candidates.filter((entry) => keys.includes(entry.key));
+    state.candidates = state.candidates.filter((entry) => !keys.includes(entry.key));
+    for (const { key } of kept) state.dismissed[key] = Date.now();
+    return kept;
   });
 }
 

@@ -8,26 +8,16 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { launch, until } from './harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extension = path.join(root, 'extension');
-const shots = path.join(root, 'docs', 'screenshots');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
 const profile = path.join(temp, 'profile');
 const vault = path.join(temp, 'vault');
 const tasks = path.join(vault, 'Pestañas', 'Tareas.md');
 fs.mkdirSync(path.join(vault, '.obsidian'), { recursive: true });
 fs.mkdirSync(profile);
-fs.mkdirSync(shots, { recursive: true });
-
-function findChromium() {
-  if (process.env.CHROMIUM) return process.env.CHROMIUM;
-  const cache = path.join(os.homedir(), 'Library/Caches/ms-playwright');
-  const build = fs.readdirSync(cache).filter((n) => /^chromium-\d+$/.test(n)).sort().at(-1);
-  const app = 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
-  return path.join(cache, build, 'chrome-mac-arm64', app);
-}
 
 const page = (title, description, body, lang = 'es') =>
   `<!doctype html><html lang="${lang}"><meta charset="utf-8"><title>${title}</title><meta name="description" content="${description}"><main>${body}</main></html>`;
@@ -87,36 +77,15 @@ function fakeAi() {
   define('LanguageModel', { availability: state, create: create(() => session) });
 }
 
-const context = await chromium.launchPersistentContext(profile, {
-  executablePath: findChromium(),
-  headless: false,
-  viewport: { width: 1000, height: 860 },
-  args: [
-    '--headless=new', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
-    `--host-resolver-rules=MAP *.example 127.0.0.1:${server.address().port}`,
-  ],
-});
+const context = await launch(profile, extension, [
+  `--host-resolver-rules=MAP *.example 127.0.0.1:${server.address().port}`]);
 context.setDefaultTimeout(15_000);
 
-const shot = async (name, light = true) => {
-  await dashboard.bringToFront();
-  await dashboard.emulateMedia({ colorScheme: light ? 'light' : 'dark' });
-  await dashboard.evaluate(() => { scrollTo(0, 0); document.getElementById('notice').hidden = true; });
-  await dashboard.screenshot({ path: path.join(shots, `${name}.png`), fullPage: false });
-};
 let dashboard;
 const step = async (name, run) => {
   await run();
   console.log(`ok  ${name}`);
 };
-const until = async (check, what) => {
-  for (let n = 0; n < 100; n += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-  }
-  assert.fail(`timeout: ${what}`);
-};
-
 try {
   await context.addInitScript(fakeAi);
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
@@ -178,6 +147,7 @@ try {
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#cerrar`);
     await dashboard.getByRole('button', { name: 'Buscar ahora' }).click();
     await until(async () => (await dashboard.getByRole('button', { name: 'Buscar ahora' }).isEnabled()), 'scan');
+    await dashboard.waitForTimeout(300);
     assert.equal((await state()).candidates.length, 0, 'nothing is three days old yet');
     await patch({ settings: { staleDays: 0 } });
     await dashboard.getByRole('button', { name: 'Buscar ahora' }).click();
@@ -200,32 +170,81 @@ try {
     assert.equal(await dashboard.evaluate(() => fetch('http://huerta.example/').then(() => 'sent', () => 'blocked')), 'blocked');
   });
 
-  await step('leaves open what was removed or changed', async () => {
+  const card = (text) => dashboard.locator('.row', { hasText: text });
+  // Nothing is written to the note while the decision can be taken back.
+  const settle = () => worker.evaluate(() => navigator.locks.request('state', async () => {
+    const { state: s } = await chrome.storage.local.get('state');
+    for (const item of Object.values(s.items)) item.holdUntil = 0;
+    await chrome.storage.local.set({ state: s });
+  }));
+
+  await step('unticked pages stay unticked in every window', async () => {
     await patch({ settings: { staleDays: 3 } });
     await dashboard.reload();
-    await dashboard.waitForSelector('.card');
-    await dashboard.locator('.card', { hasText: 'Recetas de pan' }).getByRole('button').click();
-    await until(async () => (await state()).candidates.length === 8, 'dismiss');
+    await dashboard.waitForSelector('.row');
+    await dashboard.locator('.row input').first().focus();
+    await dashboard.keyboard.press('a');
+    await until(async () => (await state()).candidates.every((c) => c.keep), 'none');
+    await dashboard.keyboard.press('a');
+    await until(async () => (await state()).candidates.every((c) => !c.keep), 'all');
+    await card('Recetas de pan').locator('input').click();
+    await until(async () => (await state()).candidates.filter((c) => c.keep).length === 1, 'one');
+    await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html?popup`);
+    await dashboard.getByRole('button', { name: 'Guardar y cerrar 8' }).waitFor();
+    assert.equal(await card('Recetas de pan').locator('input').isChecked(), false);
+    await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#cerrar`);
+    await dashboard.waitForSelector('.row');
+  });
+
+  await step('leaves open what was unticked or changed', async () => {
     await patch({ settings: { staleDays: 0 } });
     // Typed without being looked at from the list: the last check must notice.
     await tabs.cambia.evaluate(() => { document.querySelector('textarea').value = 'una respuesta'; });
-    await patch({ settings: { staleDays: 3 } });
-    await dashboard.getByText('hace 3 días').waitFor();
-    await shot('por-cerrar');
-    await patch({ settings: { staleDays: 0 } });
     // Unloading a tab after the list was made changes its id.
     await worker.evaluate(async () => {
       const [tab] = await chrome.tabs.query({ url: 'http://huerta.example/*' });
       await chrome.tabs.discard(tab.id);
     });
+    await until(() => worker.evaluate(async () => {
+      const open = (await chrome.tabs.query({})).map((tab) => tab.id);
+      const { state: s } = await chrome.storage.local.get('state');
+      return s.candidates.every((c) => c.tabIds.every((n) => open.includes(n)));
+    }), 'new id');
+    await dashboard.waitForTimeout(200);
     const before = (await urls()).length;
-    await dashboard.getByRole('button', { name: /^Guardar y cerrar/ }).click();
+    await dashboard.keyboard.press('Meta+Enter');
     await until(async () => Object.keys((await state()).items).length === 7, 'saved');
     await until(async () => (await urls()).length === before - 6, 'closed');
     for (const host of ['quitar', 'cambia', 'borrador', 'controlado', 'sombra', 'marco', 'editor', 'pregunta', 'fijada', 'mail']) {
       assert.ok(await isOpen(host), `${host} stays open`);
     }
     assert.ok(!(await isOpen('huerta')));
+  });
+
+  await step('undo opens the tabs again and saves nothing', async () => {
+    const before = (await urls()).length;
+    await dashboard.getByRole('button', { name: 'Deshacer' }).click();
+    await dashboard.getByText('6 pestañas abiertas otra vez.').waitFor();
+    assert.equal((await urls()).length, before + 6);
+    assert.ok((await urls()).some((url) => url?.includes('session_id=SECRETO')), 'with their exact address');
+    const { items, candidates, dismissed } = await state();
+    assert.deepEqual([Object.keys(items).length, candidates.map((c) => c.title), Object.keys(dismissed).length], [0, ['Recetas de pan sin amasar'], 0]);
+    assert.ok(!JSON.stringify(await worker.evaluate(() => chrome.storage.local.get())).includes('SECRETO'));
+    assert.deepEqual(await worker.evaluate(() => chrome.storage.session.get('undo')), {});
+  });
+
+  await step('closes them again after a new search', async () => {
+    // The tabs that came back load in the background.
+    await until(() => worker.evaluate(async () => (await chrome.tabs.query({ url: 'http://*.example/*' })).every((t) => t.status === 'complete')), 'loaded');
+    await dashboard.getByRole('button', { name: 'Buscar ahora' }).click();
+    await until(async () => (await state()).candidates.length >= 8, 'candidates');
+    await until(async () => (await state()).candidates.every((c) => c.ai === 'settled'), 'summaries');
+    const count = (await state()).candidates.filter((c) => !c.keep).length;
+    await dashboard.getByRole('button', { name: `Guardar y cerrar ${count}` }).click();
+    await until(async () => Object.keys((await state()).items).length >= 6 && (await state()).candidates.length === 0, 'saved');
+    await dashboard.getByRole('button', { name: 'Deshacer' }).waitFor();
+    assert.ok(await isOpen('quitar'));
+    await settle();
   });
 
   await step('without the local program, writing waits', async () => {
@@ -239,7 +258,7 @@ try {
     await until(() => fs.existsSync(tasks), `note: ${(await state()).host.error}`);
     await until(async () => (await state()).host.ok, 'connected');
     const note = fs.readFileSync(tasks, 'utf8');
-    assert.equal(note.match(/^- \[ \] /gm).length, 7);
+    assert.equal(note.match(/^- \[ \] /gm).length, Object.keys((await state()).items).length);
     assert.ok(note.includes('- [ ] Hacer: Completar la inscripción al taller de cerámica (10 min) ^pst-'));
     assert.ok(note.includes('(<http://huerta.example/riego?tema=agua>)'));
     assert.ok(!/(?<!\\)\]\(javascript/.test(note));
@@ -261,14 +280,22 @@ try {
     await until(async () => (await state()).daily.ids.length === 3, 'daily');
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#hoy`);
     await dashboard.reload();
-    await until(async () => (await dashboard.locator('.card').count()) === 3, 'cards');
-    assert.match(await dashboard.locator('.card').first().innerText(), /inscripción/);
-    await shot('hoy');
-    await shot('hoy-oscuro', false);
-    await dashboard.getByRole('button', { name: 'Ya está' }).first().click();
-    await until(async () => (await dashboard.locator('.card').count()) === 2, 'done');
-    await until(() => /- \[x\] Hacer/.test(fs.readFileSync(tasks, 'utf8')), 'box ticked');
-    await dashboard.getByRole('button', { name: 'Soltar' }).first().click();
+    await until(async () => (await dashboard.getByRole('tab').count()) === 3, 'sheets');
+    assert.match(await dashboard.getByRole('tabpanel').innerText(), /inscripción/);
+    const ticked = () => /- \[x\] Hacer/.test(fs.readFileSync(tasks, 'utf8'));
+    await dashboard.getByRole('button', { name: 'Ya está' }).dblclick();
+    await until(ticked, 'box ticked');
+    await dashboard.waitForTimeout(400);
+    assert.equal(await dashboard.getByRole('tab').count(), 2, 'a double click decides once');
+    assert.equal(await dashboard.evaluate(() => document.activeElement.textContent.includes('Hacer ahora')), true, 'focus moves on');
+    await dashboard.keyboard.press('z');
+    await until(async () => (await dashboard.getByRole('tab').count()) === 3, 'back');
+    await until(() => !ticked(), 'box cleared');
+    await dashboard.keyboard.press('e');
+    await until(ticked, 'box ticked again');
+    await until(async () => (await dashboard.getByRole('tab').count()) === 2, 'two left');
+    await dashboard.waitForTimeout(400);
+    await dashboard.keyboard.press('s');
     const archive = path.join(path.dirname(tasks), 'Archivo.md');
     await until(() => fs.existsSync(archive) && fs.readFileSync(archive, 'utf8').includes('^pst-'), 'archived');
     assert.ok(fs.readFileSync(tasks, 'utf8').includes('Nota mía'));
@@ -276,8 +303,13 @@ try {
 
   await step('a saved page opens again', async () => {
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#guardadas`);
-    await dashboard.waitForSelector('.card');
-    await shot('guardadas');
+    await dashboard.waitForSelector('.row');
+    await dashboard.keyboard.press('/');
+    await dashboard.keyboard.type('INSCRIPCION taller');
+    await until(async () => (await dashboard.locator('.row').count()) === 0, 'no pending match');
+    await dashboard.getByRole('button', { name: /^Hechas/ }).click();
+    await until(async () => (await dashboard.locator('.row').count()) === 1, 'match without accents');
+    await dashboard.getByRole('searchbox').fill('');
     await dashboard.getByRole('button', { name: /^Archivo/ }).click();
     const [opened] = await Promise.all([
       context.waitForEvent('page'), dashboard.getByRole('button', { name: 'Reabrir' }).first().click()]);
@@ -292,7 +324,6 @@ try {
     await dashboard.reload();
     await dashboard.waitForSelector('#sites');
     await until(() => dashboard.getByText('Activados.').isVisible(), 'summary state');
-    await shot('ajustes');
     await dashboard.locator('#sites').fill('https://www.quitar.example/x\n*banco*\n\n');
     await dashboard.locator('#days').fill('5');
     await dashboard.getByRole('button', { name: 'Guardar ajustes' }).click();

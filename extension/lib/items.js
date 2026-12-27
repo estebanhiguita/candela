@@ -4,6 +4,8 @@ import { DAY, DEFAULT_SETTINGS } from './rules.js';
 export const ARCHIVE_AFTER = 30 * DAY;
 export const SNOOZE = 3 * DAY;
 export const DAILY = 3;
+/** How long a decision can be taken back. New lines wait this long for the note. */
+export const UNDO_TIME = 20_000;
 
 export function emptyState() {
   return {
@@ -34,6 +36,7 @@ export function saveCandidate(state, candidate, now, waitForSummary) {
     .filter((i) => i.keys.includes(candidate.key) && !i.gone)
     // Several pages may share a cleaned address: the title tells them apart.
     .sort((a, b) => (b.title === candidate.title) - (a.title === candidate.title) || b.touchedAt - a.touchedAt);
+  const before = known ? snapshot(known) : null;
   const item = known ?? {
     // The exact address, and the cleaned one it will have when opened again.
     id: newId(), keys: [candidate.key, candidate.cleanKey], url: candidate.url, title: candidate.title, createdAt: now, base: null,
@@ -42,17 +45,25 @@ export function saveCandidate(state, candidate, now, waitForSummary) {
     ai: waiting ? 'pending' : 'settled', text: waiting ? candidate.text : '', proposedAt: 0,
   };
   Object.assign(item, { done: false, archived: false, reason: '', touchedAt: now, shownAt: 0, snoozeUntil: 0 });
+  // Not written to the note until the decision is final.
+  item.holdUntil = now + 60_000;
   state.items[item.id] = item;
-  return item;
+  return { item, before };
+}
+
+/** What a decision can change, to be able to take it back. */
+export function snapshot({ done, archived, reason, touchedAt, shownAt, snoozeUntil, doneAt = 0 }) {
+  return { done, archived, reason, touchedAt, shownAt, snoozeUntil, doneAt };
 }
 
 export function act(state, id, action, now) {
   const item = state.items[id];
   if (!item) return null;
+  const before = snapshot(item);
   item.touchedAt = now;
   item.shownAt = 0;
   if (action === 'snooze') item.snoozeUntil = now + SNOOZE;
-  else if (action === 'done') item.done = true;
+  else if (action === 'done') Object.assign(item, { done: true, doneAt: now });
   else if (action === 'release') Object.assign(item, { archived: true, reason: 'released' });
   else if (action === 'restore') {
     Object.assign(item, { done: false, archived: false, reason: '', snoozeUntil: 0 });
@@ -64,7 +75,7 @@ export function act(state, id, action, now) {
     }
   } else if (action !== 'open') return null;
   if (action !== 'open') state.daily.ids = state.daily.ids.filter((other) => other !== id);
-  return item;
+  return { item, before };
 }
 
 /** Ignored means proposed and left without an answer, not merely waiting its turn. */
@@ -90,6 +101,18 @@ export function pickDaily(state, now) {
   state.daily = { date: today, ids: chosen.map((item) => item.id) };
 }
 
+/** What the last seven days left behind. */
+export function week(state, now) {
+  const recent = (time) => time > now - 7 * DAY;
+  const items = Object.values(state.items);
+  const read = items.filter((item) => item.done && recent(item.doneAt));
+  return {
+    closed: items.filter((item) => recent(item.createdAt)).length,
+    done: read.length,
+    minutes: read.reduce((sum, item) => sum + item.minutes, 0),
+  };
+}
+
 // --- Notes -------------------------------------------------------------------
 
 export const flags = (item) => ({ done: item.done, archived: item.archived });
@@ -101,7 +124,7 @@ const same = (a, b) => Boolean(a && b) && a.done === b.done && a.archived === b.
  */
 export function toSync(state, now) {
   return Object.values(state.items).filter(
-    (item) => !(item.ai === 'pending' && !item.base && now - item.createdAt < DAY),
+    (item) => !(item.holdUntil > now) && !(item.ai === 'pending' && !item.base && now - item.createdAt < DAY),
   );
 }
 
@@ -133,6 +156,7 @@ export function applyNote(state, sent, result, now) {
     if (item.gone || item[flag] === sent.want[flag]) item[flag] = base[flag];
   }
   Object.assign(item, { base, gone: false });
+  if (item.done && !before.done) item.doneAt = now;
   if (item.archived && !before.archived) item.reason = 'moved';
   if ((before.done && !item.done) || (before.archived && !item.archived)) {
     Object.assign(item, { reason: '', touchedAt: now, shownAt: 0, snoozeUntil: 0 });

@@ -1,10 +1,11 @@
 import {
-  dismiss, forgetSensitive, getSeen, listIsCurrent, markSeen, probeTabs, renameTab, saveAndClose, scan,
+  choose, forgetSensitive, getSeen, listIsCurrent, markSeen, probeTabs, renameTab, saveAndClose, scan,
 } from './lib/collect.js';
-import { act, archiveIgnored, dayOf, pickDaily } from './lib/items.js';
+import { act, archiveIgnored, dayOf, pickDaily, UNDO_TIME } from './lib/items.js';
 import { syncNotes } from './lib/native.js';
 import { DEFAULT_SETTINGS, normalizeSite } from './lib/rules.js';
 import { load, update } from './lib/store.js';
+import { forget, remember, undo } from './lib/undo.js';
 import { isWeb } from './lib/url.js';
 
 const PAGE = 'ui/dashboard.html';
@@ -13,7 +14,7 @@ async function showDashboard(active, view = 'hoy') {
   const [open] = await chrome.runtime.getContexts({ contextTypes: ['TAB'] });
   if (open) {
     if (!active) return;
-    await chrome.tabs.update(open.tabId, { active: true });
+    await chrome.tabs.update(open.tabId, { active: true, url: chrome.runtime.getURL(`${PAGE}#${view}`) });
     await chrome.windows.update(open.windowId, { focused: true });
     return;
   }
@@ -80,16 +81,36 @@ const handlers = {
     await syncNotes();
   },
   sync: () => syncNotes(),
-  dismiss: ({ key }) => dismiss(key),
-  async close({ approved, waitForSummary }) {
-    const outcome = await saveAndClose(approved, waitForSummary === true);
+  choose: ({ keys, keep }) => choose(keys, keep === true),
+  show: ({ view }) => showDashboard(true, view),
+  async close({ approved, keep, waitForSummary }) {
+    const { outcome, record } = await saveAndClose(approved, keep, waitForSummary === true);
+    const token = await remember(record);
+    // If the worker stops before this, the next periodic check does it.
+    setTimeout(() => forget(token).then(syncNotes).then(refreshBadge), UNDO_TIME + 2500);
+    return { ...outcome, undo: token };
+  },
+  async undo({ token }) {
+    const opened = await undo(token);
     syncNotes().then(refreshBadge);
-    return outcome;
+    return { done: opened !== null, opened };
   },
   async act({ id, action }) {
-    const item = await update((state) => act(state, id, action, Date.now()));
-    if (action === 'open' && item && isWeb(item.url)) await chrome.tabs.create({ url: item.url });
-    syncNotes();
+    const result = await update((state) => {
+      const daily = structuredClone(state.daily);
+      const changed = act(state, id, action, Date.now());
+      return changed && { ...changed, daily };
+    });
+    if (!result) return {};
+    const { item, before, daily } = result;
+    if (action === 'open') {
+      if (isWeb(item.url)) await chrome.tabs.create({ url: item.url });
+      return {};
+    }
+    // A line deleted by hand comes back under another id: nothing to return to.
+    const token = item.id === id ? await remember({ items: { [id]: before }, daily }) : null;
+    syncNotes().then(refreshBadge);
+    return { undo: token };
   },
   async settings({ settings }) {
     const sensitive = settings.sensitive.map(normalizeSite).filter(Boolean);
@@ -98,6 +119,7 @@ const handlers = {
         staleDays: Math.min(365, Math.max(1, Math.round(settings.staleDays) || DEFAULT_SETTINGS.staleDays)),
         morningHour: Math.min(23, Math.max(0, Math.round(settings.morningHour) || 0)),
         sensitive: [...new Set(sensitive)],
+        shortcuts: settings.shortcuts !== false,
       };
     });
     await forgetSensitive();
@@ -123,7 +145,6 @@ chrome.tabs.onRemoved.addListener((id) => navigator.locks.request('seen', async 
   await chrome.storage.session.set({ seen });
 }));
 chrome.tabs.onReplaced.addListener(renameTab);
-chrome.action.onClicked.addListener(() => showDashboard(true));
 chrome.alarms.onAlarm.addListener(() => tick());
 chrome.runtime.onStartup.addListener(() => tick());
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {

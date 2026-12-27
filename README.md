@@ -5,9 +5,11 @@ collects the ones you have not looked at for three days, summarizes them on your
 Mac, closes them when you say so, and proposes up to three each morning. Tasks
 are kept in an Obsidian note. The interface and the notes are in Spanish.
 
-| Por cerrar | Hoy |
+![Deciding on today's pages, undoing, and reviewing the list](docs/screenshots/recorrido.gif)
+
+| Por cerrar | Guardadas, dark |
 |---|---|
-| ![Review list](docs/screenshots/por-cerrar.png) | ![Daily proposals](docs/screenshots/hoy.png) |
+| ![Review list](docs/screenshots/por-cerrar.png) | ![Saved pages](docs/screenshots/guardadas-oscuro.png) |
 
 ## Install
 
@@ -42,6 +44,9 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   were already unloaded when you installed it must be looked at once.
 - **Closing:** only the tabs on the list you approved, after they are stored, and
   after checking again that they have not changed.
+- **Undo:** closing and every decision can be taken back for 20 seconds. Undoing a
+  close opens the same tabs again. New pages wait that long before they are
+  written to the note.
 - **Notes:** `Tareas.md` has one checkbox per page and `Archivo.md` holds the
   archived ones. Ticking a box in Obsidian marks the page as done; deleting its
   line archives it in the extension. Your edits are kept: only the checkbox mark
@@ -49,6 +54,13 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   the end of a line, which is what links it to the extension. The note is read
   every half hour and whenever you open the extension.
 - **Not piling up:** what you ignore for 30 days is archived, never deleted.
+
+## Keyboard
+
+Press `?` in the extension to see every shortcut. The main ones: `1` to `4`
+change section, arrows move through a list, space unticks a page, `⌘↵` saves and
+closes the list, `E`, `P` and `S` finish, postpone or release a page, `Z` undoes
+and `/` searches. Single-letter shortcuts can be turned off in **Ajustes**.
 
 ## Permissions
 
@@ -75,6 +87,8 @@ It does not ask for history, bookmarks, downloads or notifications.
   day after the tab closes, or when its summary is ready if you had already saved it.
 - If your vault is in iCloud or another sync service, that service receives the
   notes, with titles, addresses and summaries.
+- To undo a close, the exact addresses of those tabs are kept in memory for about
+  20 seconds. They are never written to disk.
 - Obvious session tokens are removed from saved addresses. An unusual one may
   remain.
 - The local program opens no ports, only answers this extension, and only uses
@@ -94,13 +108,17 @@ and marked "Sin resumen".
 
 ```sh
 npm test                # rules, note writer and local program
-npm install             # only for the browser test
+npm install             # for the interface and the browser tests
+npm run build           # rebuilds extension/ui/dashboard.js after editing ui/
 npm run test:browser    # separate Chromium, temporary profile and vault
+npm run screens         # pictures, plus contrast and overflow checks; add -- --gif
 ```
 
-The browser test uses the newest Chromium in Playwright's cache, or the one in
-`CHROMIUM`. The built-in AI is replaced there by a stand-in.
+The interface lives in `ui/` and is written with Preact. Its bundle is committed,
+so installing needs no build. The browser tests use the newest Chromium in
+Playwright's cache, or the one in `CHROMIUM`. The built-in AI is replaced there by
+a stand-in.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The bundle includes [Preact](THIRD-PARTY.md), also MIT.

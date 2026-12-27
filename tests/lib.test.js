@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  act, applyNote, archiveIgnored, dayOf, emptyState, pickDaily, saveCandidate, toMessage, toSync, waitingForNote,
+  act, applyNote, archiveIgnored, dayOf, emptyState, pickDaily, saveCandidate, toMessage, toSync, waitingForNote, week,
 } from '../extension/lib/items.js';
 import { combine } from '../extension/lib/probe.js';
 import { DAY, DEFAULT_SETTINGS, exclusion, isSensitive, normalizeSite } from '../extension/lib/rules.js';
 import { checkAnswer, guess, oneLine } from '../extension/lib/text.js';
+import { takeBack } from '../extension/lib/undo.js';
 import { cleanUrl } from '../extension/lib/url.js';
 
 const NOW = new Date(2026, 4, 20, 10).getTime();
@@ -98,10 +99,10 @@ const candidate = (n, extra) => ({
 
 test('saving the same address again reuses the item', () => {
   const state = emptyState();
-  const first = saveCandidate(state, candidate(1), NOW, false);
+  const first = saveCandidate(state, candidate(1), NOW, false).item;
   assert.equal(first.text, '');
   act(state, first.id, 'done', NOW);
-  assert.equal(saveCandidate(state, candidate(1), NOW + 5, false).id, first.id);
+  assert.equal(saveCandidate(state, candidate(1), NOW + 5, false).item.id, first.id);
   assert.equal(Object.keys(state.items).length, 1);
   assert.equal(first.done, false);
 });
@@ -124,7 +125,7 @@ test('at most three a day, fixed for the day, and everyone gets a turn', () => {
 
 test('proposed and ignored for 30 days goes to the archive', () => {
   const state = emptyState();
-  const [a, b, c, d] = [1, 2, 3, 4].map((n) => saveCandidate(state, candidate(n), NOW + n, false));
+  const [a, b, c, d] = [1, 2, 3, 4].map((n) => saveCandidate(state, candidate(n), NOW + n, false).item);
   pickDaily(state, NOW + 10);
   act(state, b.id, 'snooze', NOW + 10);
   // Being proposed again does not restart the count.
@@ -141,7 +142,7 @@ test('proposed and ignored for 30 days goes to the archive', () => {
 
 test('a snoozed page returns when promised, even with a long queue', () => {
   const state = emptyState();
-  const items = Array.from({ length: 30 }, (_, n) => saveCandidate(state, candidate(n), NOW + n, false));
+  const items = Array.from({ length: 30 }, (_, n) => saveCandidate(state, candidate(n), NOW + n, false).item);
   pickDaily(state, NOW + 50);
   act(state, items[0].id, 'snooze', NOW + 50);
   pickDaily(state, NOW + 2 * DAY);
@@ -153,15 +154,16 @@ test('a snoozed page returns when promised, even with a long queue', () => {
 test('pages that only share a cleaned address stay apart', () => {
   const state = emptyState();
   const url = 'https://example.com/x';
-  const first = saveCandidate(state, candidate(1, { url, cleanKey: 'same' }), NOW, false);
-  assert.notEqual(saveCandidate(state, candidate(2, { url, cleanKey: 'same' }), NOW, false).id, first.id);
-  assert.equal(saveCandidate(state, candidate(3, { url, key: 'same', title: 'T1' }), NOW + 5, false).id, first.id);
-  assert.notEqual(saveCandidate(state, candidate(4, { url, key: 'same', title: 'T2' }), NOW, false).id, first.id);
+  const first = saveCandidate(state, candidate(1, { url, cleanKey: 'same' }), NOW, false).item;
+  assert.notEqual(saveCandidate(state, candidate(2, { url, cleanKey: 'same' }), NOW, false).item.id, first.id);
+  assert.equal(saveCandidate(state, candidate(3, { url, key: 'same', title: 'T1' }), NOW + 5, false).item.id, first.id);
+  assert.notEqual(saveCandidate(state, candidate(4, { url, key: 'same', title: 'T2' }), NOW, false).item.id, first.id);
 });
 
 test('note answers', () => {
   const state = emptyState();
-  const item = saveCandidate(state, candidate(1), NOW, false);
+  const { item } = saveCandidate(state, candidate(1), NOW, false);
+  item.holdUntil = 0;
   const sent = toMessage(item);
   assert.equal(waitingForNote(state), 1);
   applyNote(state, sent, { status: 'ok', done: true, archived: false }, NOW);
@@ -198,7 +200,37 @@ test('note answers', () => {
 
 test('a summary in progress delays the note for a day at most', () => {
   const state = emptyState();
-  saveCandidate(state, candidate(1), NOW, true);
+  saveCandidate(state, candidate(1), NOW, true).item.holdUntil = 0;
   assert.equal(toSync(state, NOW).length, 0);
   assert.equal(toSync(state, NOW + DAY).length, 1);
+});
+
+test('taking back a decision', () => {
+  const state = emptyState();
+  const { item: old } = saveCandidate(state, candidate(1), NOW, false);
+  act(state, old.id, 'done', NOW);
+  const again = saveCandidate(state, candidate(1), NOW + 5, false);
+  const fresh = saveCandidate(state, candidate(2), NOW + 5, false);
+  const late = saveCandidate(state, candidate(3), NOW + 5, false);
+  assert.equal(toSync(state, NOW + 10).length, 0, 'the note waits');
+  // This one reached the note anyway, so it cannot simply vanish.
+  applyNote(state, toMessage(late.item), { status: 'ok', done: false, archived: false }, NOW);
+  state.dismissed = { a: NOW, b: NOW };
+  const kept = [candidate(8, { key: 'a', tabIds: [1] }), candidate(9, { key: 'b', tabIds: [2] })];
+  takeBack(state, { items: { [old.id]: again.before, [fresh.item.id]: null, [late.item.id]: null }, kept }, new Set([1]));
+  assert.equal(old.done, true);
+  assert.equal(state.items[fresh.item.id], undefined);
+  assert.deepEqual([late.item.archived, late.item.reason], [true, 'released']);
+  assert.deepEqual(state.candidates.map((c) => c.key), ['a'], 'only if its tab is still open');
+  assert.deepEqual(state.dismissed, {});
+  assert.equal(toSync(state, NOW + 10).length, 2);
+});
+
+test('the last seven days', () => {
+  const state = emptyState();
+  const [a, b] = [1, 2].map((n) => saveCandidate(state, candidate(n), NOW - (n - 1) * 8 * DAY, false).item);
+  act(state, b.id, 'done', NOW - DAY);
+  assert.deepEqual(week(state, NOW), { closed: 1, done: 1, minutes: 5 });
+  act(state, a.id, 'done', NOW - 8 * DAY);
+  assert.equal(week(state, NOW).done, 1);
 });
