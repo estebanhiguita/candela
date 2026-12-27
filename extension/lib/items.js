@@ -28,7 +28,7 @@ export function dayOf(now, morningHour) {
 }
 
 /** The first of the owner's mornings at or after a moment, some days later. */
-function morning(time, morningHour, days = 0) {
+export function morning(time, morningHour, days = 0) {
   const date = new Date(time);
   date.setHours(date.getHours() - morningHour);
   date.setDate(date.getDate() + days);
@@ -79,8 +79,9 @@ export function act(state, id, action, now) {
   const item = state.items[id];
   if (!item) return null;
   const before = snapshot(item);
-  // Choosing when to see a page keeps its place in the list.
-  if (action !== 'snooze' && action !== 'today') item.touchedAt = now;
+  // Choosing when to see a page keeps its place in the list. So does reading
+  // again one that was already decided, which is not a new decision.
+  if (action !== 'snooze' && action !== 'today' && (action !== 'open' || isPending(item))) item.touchedAt = now;
   item.shownAt = 0;
   if (action === 'snooze') item.snoozeUntil = postponedTo(now, state.settings.morningHour);
   // Due now: if the day changes before it is seen, it goes first.

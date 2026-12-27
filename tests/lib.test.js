@@ -197,6 +197,16 @@ test('pages brought before the morning check all stay', () => {
   assert.equal(state.daily.ids.length, 3);
 });
 
+test('reading again a decided page is not a new decision', () => {
+  const state = emptyState();
+  const { item } = settled(state, candidate(1), NOW, false);
+  act(state, item.id, 'open', NOW + 1);
+  assert.equal(item.touchedAt, NOW + 1);
+  act(state, item.id, 'release', NOW + 2);
+  act(state, item.id, 'open', NOW + DAY);
+  assert.equal(item.touchedAt, NOW + 2);
+});
+
 test('a snoozed page returns when promised, even with a long queue', () => {
   const state = emptyState();
   const items = Array.from({ length: 30 }, (_, n) => settled(state, candidate(n), NOW + n, false).item);

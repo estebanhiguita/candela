@@ -168,7 +168,7 @@ try {
     assert.equal(byHost['cursos.example'].kind, 'hacer');
     assert.equal(byHost['cursos.example'].task, 'Completar la inscripción al taller de cerámica');
     assert.equal(byHost['mala.example'].summary, '<b>Hecho</b> - [x] [ver](javascript:alert(1))');
-    assert.equal(await dashboard.locator('main img, main b, main a').count(), 0);
+    assert.equal(await dashboard.locator('main img, main a, main script, .name *, h1 *, .caption-text p *').count(), 0);
     assert.equal(await dashboard.evaluate(() => fetch('http://huerta.example/').then(() => 'sent', () => 'blocked')), 'blocked');
   });
 
@@ -292,12 +292,25 @@ try {
     await dashboard.reload();
     await until(async () => (await dashboard.getByRole('tab').count()) === 3, 'sheets');
     assert.match(await dashboard.getByRole('tabpanel').innerText(), /inscripción/);
+    // The arrows and a click put another book on top, and nothing says "Soltar".
+    const top = () => dashboard.getByRole('tab').first().locator('.name').textContent();
+    const [first, second, third] = await dashboard.locator('.stack .name').allTextContents();
+    await dashboard.waitForTimeout(100);
+    await dashboard.keyboard.press('ArrowRight');
+    await until(async () => await top() === second && await dashboard.locator('h1').textContent() === second, 'next book on top');
+    await dashboard.getByRole('tab').filter({ hasText: third }).click();
+    await until(async () => await dashboard.evaluate(() => document.activeElement.querySelector('.name')?.textContent) === third && await top() === third, 'clicked book on top, with the focus');
+    await dashboard.getByRole('tab').filter({ hasText: first }).click();
+    await until(async () => await top() === first, 'back on top');
+    assert.equal(await dashboard.getByRole('button', { name: 'Archivar' }).count(), 1);
+    assert.equal(await dashboard.getByText(/soltar/i).count(), 0);
+    await dashboard.locator('main').focus();
     const ticked = () => /- \[x\] Hacer/.test(fs.readFileSync(tasks, 'utf8'));
     await dashboard.getByRole('button', { name: 'Ya está' }).dblclick();
     await until(ticked, 'box ticked');
     await dashboard.waitForTimeout(400);
     assert.equal(await dashboard.getByRole('tab').count(), 2, 'a double click decides once');
-    assert.equal(await dashboard.evaluate(() => document.activeElement.textContent.includes('Hacer ahora')), true, 'focus moves on');
+    assert.equal(await dashboard.evaluate(() => document.activeElement.textContent.includes('Abrirla ahora')), true, 'focus moves on');
     await dashboard.keyboard.press('z');
     await until(async () => (await dashboard.getByRole('tab').count()) === 3, 'back');
     await until(() => !ticked(), 'box cleared');
@@ -349,19 +362,21 @@ try {
     await dashboard.locator('.toast', { hasText: /Pospuesta hasta el \p{L}+ \d+ de \p{L}+\./u }).waitFor();
     assert.equal(await row.locator('.name').textContent(), name, 'keeps its place');
     assert.equal(await dashboard.evaluate(() => document.activeElement.querySelector('.name')?.textContent), name, 'keeps the focus');
-    assert.equal(await dashboard.getByRole('button', { name: 'Posponer 3 días' }).count(), 0);
+    assert.equal(await dashboard.getByRole('button', { name: 'En 3 días' }).count(), 0);
     await dashboard.keyboard.press('z');
     await until(async () => !(await saved()).snoozeUntil, 'undone');
-    await dashboard.getByRole('button', { name: 'Posponer 3 días' }).click();
+    await dashboard.getByRole('button', { name: 'En 3 días' }).click();
     await until(async () => (await saved()).snoozeUntil > Date.now(), 'postponed');
     await dashboard.getByRole('button', { name: 'Traer a hoy' }).click();
     await dashboard.getByText('Está en Hoy.', { exact: true }).waitFor();
     await dashboard.keyboard.press('1');
-    await dashboard.locator('.tab', { hasText: (await saved()).title }).waitFor();
+    await dashboard.getByRole('tab').filter({ hasText: name }).waitFor();
     // An empty day leads to the saved pages.
     await patch({ daily: { ids: [] } });
+    await dashboard.locator('html.night').waitFor();
     await dashboard.getByRole('button', { name: 'Elegir en Guardadas' }).click();
     await dashboard.locator('.row').first().waitFor();
+    assert.equal(await dashboard.locator('html.night').count(), 0, 'the lamp is only off in Hoy');
   });
 
   await step('a folder that macOS refuses is explained on every screen', async () => {

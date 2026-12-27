@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
 import { openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
@@ -27,8 +27,8 @@ function routeFrom(state) {
 function Shortcuts({ dialog }) {
   const rows = [
     ['Cambiar de sección', '1', '2', '3', '4'], ['Deshacer lo último', 'Z'], ['Guardar y cerrar la lista', '⌘ ↵'],
-    ['Moverse por una lista', '↑', '↓'], ['Marcar o desmarcar', 'espacio'], ['Marcar varias seguidas', '⇧ clic'], ['Marcar todas o ninguna', 'A'],
-    ['Abrir la página', '↵'], ['Ya está', 'E'], ['Posponer 3 días', 'P'], ['Traer a hoy', 'H'], ['Soltar', 'S'], ['Volver a pendientes', 'V'],
+    ['Pasar al siguiente libro de hoy', '←', '→'], ['Moverse por una pila', '↑', '↓'], ['Marcar o desmarcar', 'espacio'], ['Marcar varias seguidas', '⇧ clic'], ['Marcar todas o ninguna', 'A'],
+    ['Abrir la página', '↵'], ['Ya está', 'E'], ['Posponer, vuelve en 3 días', 'P'], ['Traer a hoy', 'H'], ['Archivar', 'S'], ['Volver a pendientes', 'V'],
     ['Buscar en lo guardado', '/'],
   ];
   return (
@@ -51,11 +51,14 @@ function App({ first }) {
   const main = useRef();
   const dialog = useRef();
   const timer = useRef();
+  const area = useRef();
+  const spoke = useRef(false);
   const { shortcuts } = state.settings;
   const ready = isReady(ai);
 
   const say = useCallback((text, undo, time = undo ? UNDO_TIME : 6000) => {
     clearTimeout(timer.current);
+    spoke.current = true;
     setToast({ text, undo });
     timer.current = setTimeout(setToast, time, null);
   }, []);
@@ -97,7 +100,7 @@ function App({ first }) {
     availability().then(setAi);
     // The popup forgets everything when it closes, but the decision can still be undone.
     send({ type: 'undoable' }).then((reply) => {
-      if (reply?.value) say('Todavía puedes deshacer lo último.', reply.value.token, reply.value.left);
+      if (reply?.value && !spoke.current) say('Todavía puedes deshacer lo último.', reply.value.token, reply.value.left);
     });
     send({ type: 'opened' }).then(summarize);
     summarize();
@@ -161,7 +164,7 @@ function App({ first }) {
   let notice = null;
   if (progress !== null) {
     notice = (
-      <div class="notice"><p id="download">Descargando el modelo de Chrome</p>
+      <div class="notice"><p id="download">Descargando el modelo de Chrome…</p>
         <progress aria-labelledby="download" max="1" value={progress || undefined} /></div>
     );
   } else if (!ready && canActivate(ai)) {
@@ -169,17 +172,29 @@ function App({ first }) {
       <div class="notice"><p>Chrome puede resumir tus páginas dentro de este Mac. Descarga su modelo una sola vez, varios GB.</p>
         {popup
           ? <Button onPress={() => ask({ type: 'show', view: 'ajustes' }).then(() => window.close())}>Ver en Ajustes</Button>
-          : <button type="button" class="btn" onClick={startAi}>Activar resúmenes</button>}</div>
+          : <button type="button" class="word" onClick={startAi}>Activar resúmenes</button>}</div>
     );
   } else if (ready && pending && route === 'cerrar') {
-    notice = <p class="soft small loading working">{pending === 1 ? 'Falta 1 resumen.' : `Faltan ${pending} resúmenes.`}</p>;
+    notice = <p class="notice loading">{pending === 1 ? 'Falta 1 resumen.' : `Faltan ${pending} resúmenes.`}</p>;
   }
+
+  // The lamp goes off when nothing is left for today.
+  const night = route === 'hoy' && !openToday(state, Date.now()).length;
+  useLayoutEffect(() => { document.documentElement.classList.toggle('night', night); }, [night]);
+
+  // The message never covers what the table holds.
+  useLayoutEffect(() => {
+    if (!toast) return;
+    const table = document.querySelector('.table')?.getBoundingClientRect();
+    area.current.style.bottom = `${table ? Math.max(0, innerHeight - table.top) : 0}px`;
+  });
 
   const shared = { state, shortcuts, popup, ready, notice };
   const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
   return (
     <>
       <header>
+        {!popup && <span class="brand">Pestañas</span>}
         <nav aria-label="Secciones">
           {ROUTES.map((name) => (
             <a key={name} href={`#${name}`} aria-current={route === name ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(name); }}>
@@ -190,19 +205,19 @@ function App({ first }) {
         </nav>
         {popup
           ? <Button quiet onPress={() => ask({ type: 'show', view: route }).then(() => window.close())}>Ver completa</Button>
-          : <Button quiet hint={shortcuts && '?'} keys="?" onPress={() => dialog.current.showModal()}>Atajos</Button>}
+          : <Button quiet keys={shortcuts && '?'} onPress={() => dialog.current.showModal()}>Atajos</Button>}
       </header>
       <main ref={main} tabIndex={-1}>
-        {route !== 'ajustes' && hostFails(state) && <HostProblem state={state} sync={sync} />}
+        {route !== 'ajustes' && hostFails(state) && <HostProblem state={state} sync={sync} band />}
         {route === 'hoy' && <Today {...shared} act={act} go={go} />}
         {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep }).then(async () => setState(await load()))} scan={() => ask({ type: 'scan' }).then(summarize)} />}
         {route === 'guardadas' && <Saved {...shared} act={act} />}
         {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} sync={sync} />}
       </main>
-      <div class="toast-area" role="status">
+      <div class={`toast-area${route === 'guardadas' ? ' left' : ''}`} role="status" ref={area}>
         {toast && (
           <div class="toast"><span>{toast.text}</span>
-            {toast.undo && <Button hint={shortcuts && 'Z'} keys="Z" onPress={undo}>Deshacer</Button>}</div>
+            {toast.undo && <Button keys={shortcuts && 'Z'} onPress={undo}>Deshacer</Button>}</div>
         )}
       </div>
       {!popup && <Shortcuts dialog={dialog} />}

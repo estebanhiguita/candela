@@ -2,7 +2,7 @@
 import { waitingForNote } from '../extension/lib/items.js';
 import { Button, plural } from './kit.jsx';
 
-const INSTALL = 'Abre native/install.command, en la carpeta donde guardaste Pestañas';
+const INSTALL = 'Abre native/install.command, en la carpeta de Pestañas';
 const PROBLEM = {
   not_installed: ['El programa local no está instalado.', `${INSTALL}, y elige tu bóveda.`],
   folder_missing: ['No se encuentra la carpeta de tu bóveda.', `${INSTALL}, y elígela otra vez.`],
@@ -28,15 +28,16 @@ export function hostFails(state) {
   return !PASSING.includes(error) || waitingForNote(state) > 0;
 }
 
-export function HostProblem({ state, sync }) {
+/** A band of lamplight across the screen, or plain text inside Ajustes. */
+export function HostProblem({ state, sync, band }) {
   const [what, step] = PROBLEM[state.host.error] ?? OTHER;
   const waiting = waitingForNote(state);
   return (
-    <section class="notice problem" aria-label="Problema con Obsidian">
+    <section class={band ? 'problem band' : 'problem'} aria-label="Problema con Obsidian">
       <div>
         <p><b>Obsidian no recibe tus páginas.</b> {what}</p>
         <p>{step}</p>
-        <p class="soft small">Todo está a salvo en la extensión.{waiting > 0
+        <p>Todo está a salvo en la extensión.{waiting > 0
           && ` ${plural(waiting, 'cambio se escribirá solo', 'cambios se escribirán solos')} en la nota cuando se resuelva.`}</p>
       </div>
       <Button onPress={sync}>Comprobar ahora</Button>

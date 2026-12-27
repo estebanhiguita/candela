@@ -36,6 +36,15 @@ const PAGES = [
   ['leer', 'https://cuadernos.example/notas', 'Tomar notas a mano ayuda a recordar', '', 10, 'Resume varios estudios y propone un método sencillo de una página por tema.'],
 ];
 
+const LONG = 'Todo lo que hay que revisar antes de alquilar un apartamento por primera vez: contrato, servicios, humedad, ruido, vecinos, fiadores y otras cosas que nadie te cuenta hasta que ya firmaste';
+/** Harder content: very long titles, no summary, unknown reading time. */
+const HARD = [
+  ['leer', 'https://alquilar-por-primera-vez.guias-para-todo.example/apartamentos', LONG, '', 240, 'Una lista larga con explicaciones cortas. '.repeat(7).trim()],
+  ['hacer', 'https://corto.example/', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', LONG.slice(0, 90), 0, ''],
+  ['consultar', 'https://sin-datos.example/', 'Sin nada', '', undefined, ''],
+];
+const many = (n) => Array.from({ length: n }, (_, i) => { const [kind, url, ...rest] = PAGES[i % PAGES.length]; return [kind, `${url}/${i}`, ...rest]; });
+
 /** Runs in the page: a saved state with invented content. */
 async function seed({ pages, day, tabId, options }) {
   const now = Date.now();
@@ -46,21 +55,21 @@ async function seed({ pages, day, tabId, options }) {
     const id = `pst-${String(n).padStart(16, '0')}`;
     const old = n > 13;
     items[id] = {
-      id, url, title, task, kind, minutes, summary, keys: [id], noSummary: false, ai: 'settled', text: '', words: 900,
-      createdAt: now - (old ? 1 : 9) * day - n * 1000, touchedAt: now - 2 * day - n * 1000, shownAt: 0, snoozeUntil: n === 4 || n === 8 ? now + 3 * day : 0,
-      proposedAt: n < 3 ? now : 0, base: { done: old && n < 17, archived: n === 17 }, done: old && n < 17, archived: n === 17, reason: n === 17 ? 'released' : '', doneAt: old ? now - day : 0,
+      id, url, title, task, kind, minutes, summary, keys: [id], noSummary: !summary, ai: 'settled', text: '', words: 900,
+      createdAt: now - (old ? 1 : 4 + ((n * 5) % 13)) * day - n * 1000, touchedAt: now - 2 * day - n * 1000, shownAt: 0, snoozeUntil: n === 4 || n === 8 ? now + 3 * day : 0,
+      proposedAt: n < 3 ? now : 0, base: options.fresh ? null : { done: old && n < 17, archived: n === 17 }, done: old && n < 17, archived: n === 17, reason: n === 17 ? 'released' : '', doneAt: old ? now - day : 0,
     };
     ids.push(id);
   });
   const candidates = pages.map(([kind, url, title, task, minutes, summary], n) => ({
-    key: `k${n}`, cleanKey: `c${n}`, url, title, task, kind, minutes, summary: n === 12 ? '' : summary, noSummary: n === 12, ai: 'settled', text: 'x',
-    words: 900, tabIds: [tabId], seenAt: now - 4 * day, trimmed: n === 9, keep: options.keep?.includes(n) ?? false,
+    key: `k${n}`, cleanKey: `c${n}`, url, title, task, kind, minutes, summary: n === 12 ? '' : summary, noSummary: n === 12 || !summary, ai: 'settled', text: 'x',
+    words: 900, tabIds: [tabId], seenAt: now - (4 + ((n * 7) % 19)) * day, trimmed: n === 9, keep: options.keep?.includes(n) ?? false,
   }));
   const hour = new Date(now);
   hour.setHours(hour.getHours() - state.settings.morningHour);
   await chrome.storage.local.set({ state: {
-    ...state, items: options.empty ? {} : items, candidates: options.empty ? [] : candidates,
-    daily: { date: `${hour.getFullYear()}-${hour.getMonth() + 1}-${hour.getDate()}`, ids: options.empty ? [] : ids.slice(0, options.today ?? 3) },
+    ...state, items: options.empty ? {} : items, candidates: options.empty || options.night ? [] : candidates,
+    daily: { date: `${hour.getFullYear()}-${hour.getMonth() + 1}-${hour.getDate()}`, ids: options.empty || options.night ? [] : ids.slice(0, options.today ?? 3) },
     skipped: { draft: 2, unknown: 1 }, host: options.host ?? { ok: true, error: '' }, openedOn: 'x', scannedOn: 'x',
   } });
 }
@@ -97,6 +106,26 @@ function audit() {
     const ratio = (a + 0.05) / (b + 0.05);
     if (ratio < 4.5) problems.push(`${ratio.toFixed(2)} ${el.textContent.trim().slice(0, 30)}`);
   }
+  // The owner's rules: no lines, shadows, gradients or capitals.
+  for (const el of document.querySelectorAll('body, body *')) {
+    for (const part of [null, '::before', '::after']) {
+      const css = getComputedStyle(el, part);
+      if (part && css.content === 'none') continue;
+      const name = `${el.tagName}.${el.getAttribute('class')}${part ?? ''}`;
+      if (['Top', 'Right', 'Bottom', 'Left'].some((side) => css[`border${side}Style`] !== 'none' && parseFloat(css[`border${side}Width`]) > 0)) problems.push(`border: ${name}`);
+      if (css.boxShadow !== 'none' || css.filter.includes('shadow')) problems.push(`shadow: ${name}`);
+      if (css.backgroundImage !== 'none') problems.push(`image: ${name}`);
+      if (css.textTransform === 'uppercase') problems.push(`capitals: ${name}`);
+    }
+  }
+  for (const el of document.querySelectorAll('.book')) if (el.scrollHeight > el.clientHeight + 1) problems.push(`cut: ${el.textContent.slice(0, 30)}`);
+  for (const el of document.querySelectorAll('a, button, h1, h2, p, .book, input, textarea')) {
+    const { left, right } = el.getBoundingClientRect();
+    if (el.checkVisibility() && !el.closest('.sr') && (left < 0 || right > innerWidth + 1)) problems.push(`outside: ${el.textContent.slice(0, 30)}`);
+  }
+  if (![...document.fonts].some((f) => f.family.includes('Texto') && f.status === 'loaded')) problems.push('text font missing');
+  const toast = document.querySelector('.toast')?.getBoundingClientRect();
+  if (toast && toast.bottom > (document.querySelector('.table')?.getBoundingClientRect().top ?? innerHeight) + 1) problems.push('message over the table');
   const wide = document.documentElement.scrollWidth - innerWidth;
   if (wide > 0) problems.push(`overflows ${wide}px`);
   for (const el of document.querySelectorAll('button, a, input, textarea')) {
@@ -113,63 +142,118 @@ try {
   const page = context.pages().find((p) => p.url().startsWith(base));
   await until(() => worker.evaluate(async () => (await chrome.storage.local.get('state')).state?.host.at), 'first check');
 
+  const all = process.argv.find((arg) => arg.startsWith('--all='))?.slice(6);
+  if (all) fs.mkdirSync(all, { recursive: true });
   const open = async (view, { width = 1280, height = 860, dark = false, popup = false, ...options } = {}) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: options.motion ? 'no-preference' : 'reduce' });
+    await worker.evaluate(() => chrome.storage.session.remove('undo'));
     const tabId = await worker.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['TAB'] }))[0].tabId);
-    await worker.evaluate(seed, { pages: PAGES, day: DAY, tabId, options });
+    await worker.evaluate(seed, { pages: options.pages ?? PAGES, day: DAY, tabId, options: { ...options, pages: null } });
     await page.goto('about:blank');
     await page.goto(`${base}${popup ? '?popup' : ''}${view ? `#${view}` : ''}`);
     await page.waitForSelector('main');
     // Opening asks the local program, which is not there; put back the invented answer.
     await until(() => worker.evaluate(async () => (await chrome.storage.local.get('state')).state.host.error === 'not_installed'), 'check');
-    await worker.evaluate(seed, { pages: PAGES, day: DAY, tabId, options });
+    await worker.evaluate(seed, { pages: options.pages ?? PAGES, day: DAY, tabId, options: { ...options, pages: null } });
     await page.waitForTimeout(150);
   };
-  const shot = async (name) => {
+  /** Checks what is on screen. `--all=folder` also keeps a picture of everything, to look at. */
+  const check = async (name) => {
     assert.deepEqual(await page.evaluate(audit), [], name);
+    if (all) await page.screenshot({ path: path.join(all, `${name}.png`) });
+  };
+  const shot = async (name) => {
+    await check(name);
     await page.screenshot({ path: path.join(shots, `${name}.png`) });
   };
+  const SIZES = [[1280, 860], [760, 900], [360, 740]];
 
-  for (const dark of [false, true]) {
+  const themes = process.argv.includes('--light') ? [false] : process.argv.includes('--dark') ? [true] : [false, true];
+  for (const dark of themes) {
     const end = dark ? '-oscuro' : '';
-    for (const view of ['hoy', 'cerrar', 'guardadas', 'ajustes']) {
-      const name = view === 'cerrar' ? 'por-cerrar' : view;
-      await open(view, { dark, keep: [8] });
-      await shot(`${name}${end}`);
-      await open(view, { dark, width: 360, height: 740, keep: [8] });
-      await shot(`${name}-360${end}`);
-      await open(view, { dark, width: 1440, height: 900, keep: [8] });
-      assert.deepEqual(await page.evaluate(audit), [], `${view} 1440`);
+    for (const [width, height] of SIZES) {
+      const at = `${width === 1280 ? '' : `-${width}`}${end}`;
+      const size = { dark, width, height };
+      const keep = width === 760 ? check : shot;
+      await open('hoy', size);
+      await keep(`hoy${at}`);
+      await open('cerrar', { ...size, keep: [2, 8] });
+      await keep(`por-cerrar${at}`);
+      await open('guardadas', size);
+      await keep(`guardadas${at}`);
+      await open('ajustes', size);
+      await keep(`ajustes${at}`);
+      await open('hoy', { ...size, night: true });
+      await keep(`vacio${at}`);
+      const host = { ok: false, error: 'no_access' };
+      await open('hoy', { ...size, host });
+      await keep(`aviso${at}`);
+
+      for (const view of ['cerrar', 'guardadas', 'ajustes']) {
+        await open(view, { ...size, host });
+        await check(`${view}-aviso${at}`);
+      }
+      await open('cerrar', { ...size, empty: true });
+      await check(`cerrar-vacio${at}`);
+      await open('guardadas', { ...size, empty: true });
+      await check(`guardadas-vacio${at}`);
+      await open('hoy', { ...size, pages: HARD, today: 1 });
+      await check(`hoy-largo${at}`);
+      await open('hoy', { ...size, pages: HARD });
+      await page.keyboard.press('ArrowRight');
+      await check(`hoy-sin-datos${at}`);
+      await open('hoy', { ...size, today: 9 });
+      await check(`hoy-muchas${at}`);
+      await open('cerrar', { ...size, pages: HARD.slice(0, 1) });
+      await check(`cerrar-una${at}`);
+      await open('cerrar', { ...size, pages: [...HARD, ...many(57)], keep: [1] });
+      await check(`cerrar-60${at}`);
+      if (width < 860) {
+        await page.locator('.more').first().click();
+        await check(`cerrar-abierto${at}`);
+      }
+      await page.getByRole('button', { name: 'Por sitio' }).click();
+      await check(`cerrar-sitio${at}`);
+      await open('guardadas', { ...size, pages: [...HARD, ...many(197)] });
+      await page.locator('[data-row]').nth(4).click();
+      await check(`guardadas-200${at}`);
+      if (width === 1280) {
+        await page.locator('[data-row]').nth(2).focus();
+        await page.keyboard.press('e');
+        await page.locator('.toast').waitFor();
+        await page.waitForTimeout(100);
+        await check(`deshacer${end}`);
+        await page.keyboard.press('?');
+        await check(`atajos${end}`);
+      }
     }
-    await open('', { dark, popup: true, width: 420, height: 580, keep: [8] });
+    for (const [width, height] of SIZES) {
+      await open('hoy', { dark, width, height, today: 1 });
+      await page.locator('.stack .book').focus();
+      await page.keyboard.press('e');
+      await page.locator('html.night').waitFor();
+      await page.waitForTimeout(100);
+      assert.equal(await page.evaluate(() => document.activeElement.tagName), 'MAIN');
+      assert.equal(await page.locator('h1').textContent(), 'Terminaste la pila, apaga la luz');
+      await check(`terminada-${width}${end}`);
+    }
+    const popup = { dark, popup: true, width: 420, height: 580 };
+    await open('hoy', popup);
     await shot(`popup${end}`);
-    await open('hoy', { dark, popup: true, width: 420, height: 580 });
-    await shot(`popup-hoy${end}`);
-    await open('hoy', { dark, empty: true, height: 620 });
-    await shot(`vacio${end}`);
-    const host = { ok: false, error: 'no_access' };
-    for (const view of ['hoy', 'cerrar', 'guardadas', 'ajustes']) {
-      await open(view, { dark, host });
-      assert.deepEqual(await page.evaluate(audit), [], `${view} without Obsidian`);
-    }
-    // Pages can be brought to today without a limit.
-    await open('hoy', { dark, today: 9, width: 360, height: 740 });
-    assert.deepEqual(await page.evaluate(audit), [], 'many for today');
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-    await open('guardadas', { dark, host });
-    await page.locator('[data-row]').nth(4).focus();
-    await shot(`aviso${end}`);
-    await open('guardadas', { dark, host, width: 360, height: 740 });
-    await page.locator('[data-row]').nth(4).click();
-    await shot(`aviso-360${end}`);
-    await open('hoy', { dark, popup: true, host, width: 420, height: 580 });
-    await shot(`popup-aviso${end}`);
+    await open('cerrar', { ...popup, keep: [2] });
+    await shot(`popup-por-cerrar${end}`);
+    await open('hoy', { ...popup, night: true });
+    await check(`popup-vacio${end}`);
+    await open('hoy', { ...popup, pages: HARD });
+    await check(`popup-largo${end}`);
+    await open('hoy', { ...popup, host: { ok: false, error: 'no_access' } });
+    await check(`popup-aviso${end}`);
   }
 
   await open('cerrar', { width: 1000, height: 860 });
   const rows = await page.evaluate(() => {
-    const floor = document.querySelector('.bar').getBoundingClientRect().top;
+    const floor = document.querySelector('.foot').getBoundingClientRect().top;
     return [...document.querySelectorAll('.row')].filter((r) => r.getBoundingClientRect().bottom <= floor).length;
   });
   const times = [];
@@ -180,12 +264,19 @@ try {
   }
   console.log(`rows visible at 1000x860: ${rows}; ready in ${Math.round(times.sort((a, b) => a - b)[4])} ms (median of 9)`);
 
+  // Moving with the keyboard never hides the book behind the table.
+  await page.locator('[data-row]').first().focus();
+  for (let n = 0; n < 17; n += 1) {
+    await page.keyboard.press('ArrowDown');
+    assert.ok(await page.evaluate(() => document.activeElement.closest('.book').getBoundingClientRect().bottom <= document.querySelector('.foot').getBoundingClientRect().top + 1), `book ${n} hidden`);
+  }
+
   if (process.argv.includes('--gif')) {
     const frames = path.join(temp, 'frames');
     fs.mkdirSync(frames);
     let on = true;
     let count = 0;
-    await open('hoy', { width: 1000, height: 640, motion: true });
+    await open('hoy', { width: 1000, height: 740, motion: true, fresh: true });
     const film = (async () => {
       while (on) {
         await page.screenshot({ path: path.join(frames, `${String(count).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 90 });

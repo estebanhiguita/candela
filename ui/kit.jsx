@@ -13,8 +13,19 @@ export const shortDate = (time) => SHORT.format(time);
 export const postponed = (settings) => `Pospuesta hasta el ${longDate(postponedTo(Date.now(), settings.morningHour))}.`;
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** The hint is drawn for the eyes; assistive technology gets aria-keyshortcuts. */
-export function Button({ children, hint, keys, primary, quiet, disabled, onPress, ...rest }) {
+const WORDS = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece',
+  'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte'];
+export const inWords = (n) => WORDS[n] ?? n.toLocaleString('es');
+const DOES = { hacer: 'Lo haces', leer: 'Lo lees', consultar: 'Lo consultas' };
+const FOR = { hacer: 'Para hacer', leer: 'Para leer', consultar: 'Para consultar' };
+export const effort = ({ kind, minutes }) => (minutes > 0 ? `${DOES[kind]} en ${plural(minutes, 'minuto', 'minutos')}` : FOR[kind]);
+export function waited(since) {
+  const days = Math.floor((Date.now() - since) / 86_400_000);
+  return days > 0 ? plural(days, 'día', 'días') : 'hoy';
+}
+
+/** One solid button per screen; the others are plain words. The key is told by the tooltip and to assistive technology. */
+export function Button({ children, keys, primary, quiet, disabled, onPress, ...rest }) {
   const busy = useRef(false);
   const press = async (event) => {
     // After a decision something else takes this place, so a second quick
@@ -35,16 +46,13 @@ export function Button({ children, hint, keys, primary, quiet, disabled, onPress
   // Holding enter presses again and again, by then on another page.
   const hold = (event) => event.repeat && event.key === 'Enter' && event.preventDefault();
   return (
-    <button type="button" class={`btn${primary ? ' primary' : ''}${quiet ? ' quiet' : ''}`} aria-keyshortcuts={keys}
+    <button type="button" class={primary ? 'go' : quiet ? 'word quiet' : 'word'} aria-keyshortcuts={keys || undefined}
+      title={keys ? `Tecla ${keys.replace('Meta+Enter', '⌘ Intro').replace('Enter', 'Intro')}` : undefined}
       // Unlike the disabled attribute, this keeps the focus.
       aria-disabled={disabled || undefined} onKeyDown={hold} onClick={press} {...rest}>
-      {children}{hint && <kbd aria-hidden="true">{hint}</kbd>}
+      {children}
     </button>
   );
-}
-
-export function Kind({ kind }) {
-  return <span class={`kind ${kind}`}>{KIND[kind]}</span>;
 }
 
 export function Choice({ label, value, options, onChange }) {
@@ -59,13 +67,30 @@ export function Choice({ label, value, options, onChange }) {
   );
 }
 
-export function Empty({ title, children }) {
+/**
+ * The shape of a book: as thick as its reading time, up to a limit, and a bit
+ * out of line. That depends on the page alone, so a book keeps its look. `crowd`
+ * makes large piles thinner, and `above` puts each book over the ones below.
+ */
+export function shape(id, minutes, crowd, above) {
+  const [base, step, most] = crowd > 30 ? [28, 0.8, 12] : crowd > 12 ? [30, 1.4, 14] : [32, 3.2, 14];
+  let mix = 7;
+  for (const char of id) mix = (mix * 31 + char.charCodeAt(0)) % 9973;
+  const width = 90 + (mix % 11);
+  return {
+    '--h': `${Math.round(base + Math.min(minutes > 0 ? minutes : 3, most) * step)}px`,
+    '--w': `${width}%`, '--x': `${(mix >> 4) % (101 - width)}%`, 'z-index': above,
+  };
+}
+
+export function Lamp() {
   return (
-    <div class="empty">
-      <div class="empty-sheets" aria-hidden="true"><i /><i /><i /></div>
-      <h2>{title}</h2>
-      {children}
-    </div>
+    <svg class="lamp" viewBox="0 0 170 244" aria-hidden="true">
+      <circle class="glow" cx="85" cy="86" r="132" />
+      <path class="post" d="M79 100h12v130H79zM36 244a49 26 0 0 1 98 0zM116 114h3v34h-3z" />
+      <circle class="post" cx="117.500" cy="151" r="6" />
+      <path class="shade" d="M53 22a10 10 0 0 1 10-8h44a10 10 0 0 1 10 8l27 84a8 8 0 0 1-8 10H34a8 8 0 0 1-8-10z" />
+    </svg>
   );
 }
 

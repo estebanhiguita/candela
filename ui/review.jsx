@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { hostOf } from '../extension/lib/url.js';
-import { Button, Choice, Empty, Kind, KIND, moveRow, plural, useKeepFocus, useKeys, useMedia, useSlide } from './kit.jsx';
+import { Button, Choice, effort, inWords, KIND, Lamp, moveRow, plural, shape, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
 
 const tabsIn = (list) => list.reduce((sum, c) => sum + c.tabIds.length, 0);
 
 /** Sites with several pages get their own group; the rest share one. */
 function group(list, by) {
+  if (by === 'pila') return [{ id: 'pila', name: 'La pila', list }];
   const groups = new Map();
   const add = (id, name, entry) => {
     if (!groups.has(id)) groups.set(id, { id, name, list: [] });
@@ -24,15 +25,18 @@ function group(list, by) {
   return [...groups.values()];
 }
 
-function GroupBox({ name, list, onToggle }) {
-  const box = useRef();
-  const chosen = list.filter((c) => !c.keep).length;
-  useEffect(() => { box.current.indeterminate = chosen > 0 && chosen < list.length; });
+/** A pile of its own, standing on a shelf, with one word to leave it all open. */
+function Shelf({ name, list, onToggle, children }) {
+  const all = list.every((c) => c.keep);
   return (
-    <label class="group-name">
-      <input ref={box} type="checkbox" checked={chosen === list.length} onChange={() => onToggle(list, chosen === list.length)} aria-label={`Cerrar todas las de ${name}`} />
-      <span>{name}</span><span class="count">{list.length}</span>
-    </label>
+    <section class="shelf" aria-label={name}>
+      <div class="shelf-name">
+        <h2>{name}<span class="count">{list.length}</span></h2>
+        <Button quiet aria-label={all ? `Cerrar todas las de ${name}` : `Dejar abiertas todas las de ${name}`} onPress={() => onToggle(list, !all)}>
+          {all ? 'Cerrar todas' : 'Dejar abiertas'}</Button>
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -40,18 +44,18 @@ function Summary({ entry, working }) {
   const waiting = entry.ai === 'pending' && working;
   return (
     <>
-      {entry.summary && <p>{entry.summary}</p>}
+      {entry.summary && <p class="lead">{entry.summary}</p>}
       {waiting
-        ? <p class="soft small loading">Resumiendo esta página…</p>
-        : entry.noSummary && <p class="soft small">{entry.summary ? 'Sin resumen: es la descripción que trae la página.' : 'Sin resumen ni descripción.'}</p>}
-      {entry.trimmed && <p class="soft small">Se guarda sin la clave de acceso que trae su dirección; al reabrirla puede pedirte entrar.</p>}
-      {entry.tabIds?.length > 1 && <p class="soft small">Está abierta {entry.tabIds.length} veces.</p>}
+        ? <p class="loading">Resumiendo esta página…</p>
+        : entry.noSummary && <p>{entry.summary ? 'Sin resumen: es la descripción que trae la página.' : 'Sin resumen ni descripción.'}</p>}
+      {entry.trimmed && <p>Se guarda sin la clave de acceso que trae su dirección; al reabrirla puede pedirte entrar.</p>}
+      {entry.tabIds?.length > 1 && <p>Está abierta {entry.tabIds.length} veces.</p>}
     </>
   );
 }
 
 export function Review({ state, choose, close, scan, shortcuts, popup, ready, notice }) {
-  const [by, setBy] = useState('sitio');
+  const [by, setBy] = useState('pila');
   const [active, setActive] = useState(null);
   const [work, setWork] = useState('');
   // Shown at once; the stored mark arrives a moment later.
@@ -104,7 +108,7 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
 
   const { draft, unknown } = state.skipped;
   const left = draft + unknown > 0 && (
-    <details class="left">
+    <details>
       <summary>{plural(draft + unknown, 'pestaña quedó fuera', 'pestañas quedaron fuera')}</summary>
       {draft > 0 && <p>{plural(draft, 'tiene', 'tienen')} algo escrito.</p>}
       {unknown > 0 && <p>{unknown} no se {unknown === 1 ? 'pudo' : 'pudieron'} revisar porque Chrome {unknown === 1 ? 'la' : 'las'} tiene en pausa. Míralas una vez y entrarán después.</p>}
@@ -114,87 +118,86 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
   if (!list.length) {
     return (
       <div class="review">
-        <h1 class="sr">Por cerrar</h1>
-        {notice}
-        <Empty title={work === 'scan' ? 'Buscando pestañas olvidadas…' : 'No hay pestañas por cerrar'}>
-          <p class="soft">Aquí llegan las que pasan {days} sin que las mires.</p>
-          <Button onPress={search} disabled={work === 'scan'}>Buscar ahora</Button>
-        </Empty>
-        {left}
+        <div class="say">
+          <h1>{work === 'scan' ? 'Buscando pestañas olvidadas…' : 'No hay nada por cerrar'}</h1>
+          <p class="lead">Aquí se apilan las que pasan {days} sin que las mires.</p>
+          <div class="acts"><Button primary onPress={search} disabled={work === 'scan'}>Buscar ahora</Button></div>
+          {left}
+          {notice}
+        </div>
+        <div class="scene"><Lamp /></div>
+        <div class="table" />
       </div>
     );
   }
+
+  const crowd = by === 'pila' ? list.length : Math.max(13, list.length);
+  const spine = (c, at, { length: total }, site) => {
+    const open = !wide && active === c.key;
+    return (
+      <li
+        key={c.key} data-slide={c.key} style={shape(c.key, c.minutes, crowd, total - at)}
+        class={`row${c.keep ? ' kept' : ''}${open ? ' open' : ''}`}
+        onPointerEnter={() => {
+          clearTimeout(hover.current);
+          if (wide) hover.current = setTimeout(setActive, 60, c.key);
+        }}
+        onPointerLeave={() => clearTimeout(hover.current)}
+      >
+        <label class={`book ${c.kind}${c.keep ? ' pale' : ''}`}>
+          <input
+            type="checkbox" data-row checked={!c.keep} onClick={(event) => toggle(c, event)}
+            onFocus={() => wide && setActive(c.key)} aria-describedby={`about-${c.key}`}
+          />
+          <span class="name">{c.task || c.title}</span>
+          <span class="aside">{c.keep ? 'Queda abierta' : <>{KIND[c.kind]}{site && <span class="site"> en {hostOf(c.url)}</span>}, {waited(c.seenAt)}</>}</span>
+        </label>
+        <span class="sr" id={`about-${c.key}`}>{c.task ? `${c.title}. ` : ''}{c.summary}</span>
+        {!wide && (
+          <button type="button" class="more" aria-expanded={open} aria-label={`Resumen de ${c.title}`} onClick={() => setActive(open ? null : c.key)} />
+        )}
+        {open && (
+          <div class="pages">
+            {c.task && <p>{c.title}</p>}
+            <Summary entry={c} working={ready} />
+            <p><b>{effort(c)}</b> en {hostOf(c.url)}</p>
+          </div>
+        )}
+      </li>
+    );
+  };
   return (
     <div class="review">
-      <div class="head">
-        <h1 class="title">{plural(tabsIn(list), 'pestaña', 'pestañas')} sin mirar hace {days}</h1>
+      <div class="say">
+        <h1>{list.length === 1 ? 'Solo hay una en la pila' : `La pila ya va por ${inWords(list.length)}`}</h1>
+        <p class="lead">{!popup && `${list.length === 1 ? 'Lleva' : 'Llevan'} ${days} o más sin que ${list.length === 1 ? 'la' : 'las'} mires. `}Entre más grueso el libro, más tiempo te toma. Toca uno para dejarlo abierto.</p>
         <div class="tools">
-          <Choice label="Agrupar" value={by} onChange={setBy} options={[['sitio', 'Por sitio'], ['tipo', 'Por tipo']]} />
-          {!popup && <Button quiet onPress={search} disabled={Boolean(work)}>{work === 'scan' ? 'Buscando…' : 'Buscar ahora'}</Button>}
-        </div>
-      </div>
-      {notice}
-      <div class="split">
-        <div class="list" ref={root} onKeyDown={moveRow} {...keepFocus}>
-          <p class="soft small guide">Desmarca las que quieras dejar abiertas.</p>
-          {groups.map((g) => (
-            <section key={g.id} aria-label={g.name}>
-              <GroupBox name={g.name} list={g.list} onToggle={mark} />
-              <ul>
-                {g.list.map((c) => {
-                  const open = !wide && active === c.key;
-                  return (
-                    <li
-                      key={c.key} data-slide={c.key} class={`row${c.keep ? ' kept' : ''}${current?.key === c.key ? ' current' : ''}`}
-                      onPointerEnter={() => {
-                        clearTimeout(hover.current);
-                        if (wide) hover.current = setTimeout(setActive, 60, c.key);
-                      }}
-                      onPointerLeave={() => clearTimeout(hover.current)}
-                    >
-                      <label>
-                        <input
-                          type="checkbox" data-row checked={!c.keep} onClick={(event) => toggle(c, event)}
-                          onFocus={() => wide && setActive(c.key)} aria-describedby={`about-${c.key}`}
-                        />
-                        <span class="name">{c.task || c.title}</span>
-                        {by === 'tipo' || g.id === 'otros' ? <span class="host">{hostOf(c.url)}</span> : null}
-                        {c.keep ? <span class="stays">Queda abierta</span> : by !== 'tipo' && <Kind kind={c.kind} />}
-                      </label>
-                      <span class="sr" id={`about-${c.key}`}>{c.task ? `${c.title}. ` : ''}{c.summary}</span>
-                      {!wide && (
-                        <button type="button" class="more" aria-expanded={open} aria-label={`Resumen de ${c.title}`} onClick={() => setActive(open ? null : c.key)} />
-                      )}
-                      {open && <div class="inline"><Summary entry={c} working={ready} /></div>}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
+          <Choice label="Ordenar" value={by} onChange={setBy} options={[['pila', 'Todas juntas'], ['sitio', 'Por sitio'], ['tipo', 'Por tipo']]} />
+          <Button quiet onPress={search} disabled={Boolean(work)}>{work === 'scan' ? 'Buscando…' : 'Buscar ahora'}</Button>
           {left}
         </div>
+        {notice}
+      </div>
+      <div class={by === 'pila' ? 'books' : 'books shelves'} ref={root} onKeyDown={moveRow} {...keepFocus}>
+        {groups.map((g) => {
+          const pile = <ul class="pile" key={g.id}>{g.list.map((c, at) => spine(c, at, g.list, by === 'tipo' || g.id === 'otros'))}</ul>;
+          return by === 'pila' ? pile : <Shelf key={g.id} name={g.name} list={g.list} onToggle={mark}>{pile}</Shelf>;
+        })}
+      </div>
+      <div class="table foot">
+        <div class="foot-act">
+          <Button primary keys="Meta+Enter" onPress={finish} disabled={Boolean(work)}>
+            {work === 'close' ? 'Guardando y cerrando…' : chosen.length ? `Guardar y cerrar ${tabsIn(chosen)}${tabsIn(chosen) > chosen.length ? ' pestañas' : ''}` : 'Dejar todas abiertas'}
+          </Button>
+          <p>{kept ? `${kept === 1 ? 'Una se queda abierta' : `${kept} se quedan abiertas`}.` : 'Se guardan antes de cerrarse.'}</p>
+        </div>
         {wide && current && (
-          <aside class={`preview ${current.kind}`} aria-label="Vista previa">
-            <Kind kind={current.kind} />
-            <h2>{current.task || current.title}</h2>
-            <p class="where">
-              {current.task && <span>{current.title}</span>}
-              <span>{hostOf(current.url)}</span><span>{current.minutes} min</span>
-            </p>
-            <Summary entry={current} working={ready} />
+          <aside class="caption" aria-label="Vista previa">
+            <p class="clip"><b>{current.title}</b></p>
+            <div class="caption-text"><Summary entry={current} working={ready} /></div>
+            <p>{effort(current)} en {hostOf(current.url)}</p>
           </aside>
         )}
-      </div>
-      <div class="bar">
-        <p>
-          {kept ? <><b>{plural(kept, 'queda abierta', 'quedan abiertas')}.</b> </> : null}
-          {!popup && <span class="soft">Se guardan antes de cerrarse.</span>}
-        </p>
-        {!popup && shortcuts && <span class="keys soft small" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> mover <kbd>espacio</kbd> desmarcar <kbd>A</kbd> todas</span>}
-        <Button primary hint="⌘↵" keys="Meta+Enter" onPress={finish} disabled={Boolean(work)}>
-          {work === 'close' ? 'Guardando y cerrando…' : chosen.length ? `Guardar y cerrar ${tabsIn(chosen)}` : 'Dejar todas abiertas'}
-        </Button>
       </div>
     </div>
   );

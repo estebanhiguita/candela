@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Pestañas",
   "description": "Recoge las pestañas olvidadas, las resume en este Mac y propone qué hacer con ellas.",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minimum_chrome_version": "138",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkWd+qMlCQxZ+BTTv0WXQxoc8eqBQb4GZcoFc9Kqj2tstRe135EHAsotr+ZOCvWb4QndVyD+QZ1LL6E47IotLx3p0SHobso2dNidA8TPBV/CvLzdPmzVqLXwKOpsrojG1EYuJ/D/FegT11QiRW4kcJYFlOxEo9nOo50rX2DCpV1D4w0S/PyHIskTQ42O7+Kh1kOkV44TccZNMvMQh3T4H6O2gchrxG+O+ZgYHFyOtnyYL5Y1TGe0oNfAbG2fIXr+kZD33SpLnb4fSaVWg5qBfIivDGuxxMDMJvFe9P0RcvccIlEOlO3//rSm1zk57gsyHkwmbzuaZY5o8JKbfOiSg0QIDAQAB",
   "permissions": ["storage", "alarms", "scripting", "nativeMessaging"],
@@ -13,6 +13,6 @@
   "options_page": "ui/dashboard.html#ajustes",
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   }
 }

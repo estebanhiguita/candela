@@ -26,6 +26,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Fonts
+
+`extension/ui/fonts` holds Latin subsets, converted to WOFF2, of two fonts under
+the SIL Open Font License 1.1. They stay under that licence.
+
+- `titulos.woff2`: [Caprasimo](https://github.com/docrepair-fonts/caprasimo-fonts),
+  (c) 2023 The Caprasimo Project Authors. Licence: `extension/ui/fonts/OFL-Caprasimo.txt`.
+- `texto.woff2` and `texto-negrita.woff2`: [Andika](https://software.sil.org/andika/),
+  (c) 2004-2022 SIL International. "Andika" is a reserved name, so these modified
+  copies are called "Pestanas Texto". Licence: `extension/ui/fonts/OFL-Andika.txt`.
+
+## Components
+
 Every interface component is original. React Bits was used only as a reference:
 its licence (MIT with the Commons Clause) does not allow redistributing its
 components, so none of its code is here.

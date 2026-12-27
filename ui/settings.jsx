@@ -32,48 +32,54 @@ export function Settings({ state, ask, say, sync, ready, notice }) {
   };
   return (
     <div class="settings">
-      <h1 class="title">Ajustes</h1>
-      <section class="field">
-        <h2>Obsidian</h2>
-        <div>
-          {hostFails(state) ? <HostProblem state={state} sync={sync} /> : (
-            <>
-              <p class={host.ok ? 'state on' : 'state off'}>{IDLE[host.error] ?? 'Conectado: las tareas se escriben en tu bóveda.'}</p>
-              {waiting > 0 && <p class="soft">{plural(waiting, 'cambio espera', 'cambios esperan')} para escribirse en la nota.</p>}
-              <Button onPress={sync}>Comprobar ahora</Button>
-            </>
-          )}
-        </div>
-      </section>
-      <section class="field">
-        <h2>Resúmenes</h2>
-        <div>{notice ?? <p class={ready ? 'state on' : 'state off'}>{ready
-          ? 'Activados. Se hacen dentro de este Mac.'
-          : 'Este Chrome no ofrece resúmenes en el Mac. Las páginas se guardan con su descripción.'}</p>}</div>
-      </section>
-      <form onSubmit={save}>
-        <div class="field">
-          <label for="days">Días sin mirar una pestaña</label>
-          <input id="days" type="number" min="1" max="365" required value={values.staleDays} onInput={set('staleDays')} />
-        </div>
-        <div class="field">
-          <label for="hour">Hora en que empieza tu mañana</label>
-          <input id="hour" type="number" min="0" max="23" required value={values.morningHour} onInput={set('morningHour')} />
-        </div>
-        <div class="field">
-          <label for="keys">Atajos de una letra</label>
-          <div><input id="keys" type="checkbox" checked={values.shortcuts} onChange={set('shortcuts')} /></div>
-        </div>
-        <div class="field">
-          <label for="sites">Sitios que nunca se leen ni se cierran</label>
+      <div class="say">
+        <h1>Ajustes</h1>
+        <section class="field">
+          <h2>Obsidian</h2>
           <div>
-            <textarea id="sites" spellcheck={false} aria-describedby="sites-help" value={values.sensitive} onInput={set('sensitive')} />
-            <p id="sites-help" class="soft small">Uno por línea. Un dominio incluye todo lo que cuelga de él; el asterisco reemplaza cualquier texto.</p>
+            {hostFails(state) ? <HostProblem state={state} sync={sync} /> : (
+              <>
+                <p>{IDLE[host.error] ?? 'Conectado: las tareas se escriben en tu bóveda.'}</p>
+                {waiting > 0 && <p>{plural(waiting, 'cambio espera', 'cambios esperan')} para escribirse en la nota.</p>}
+                <Button onPress={sync}>Comprobar ahora</Button>
+              </>
+            )}
+          </div>
+        </section>
+        <section class="field">
+          <h2>Resúmenes</h2>
+          <div>{notice ?? <p>{ready
+            ? 'Activados. Se hacen dentro de este Mac.'
+            : 'Este Chrome no ofrece resúmenes en el Mac. Las páginas se guardan con su descripción.'}</p>}</div>
+        </section>
+      </div>
+      <form onSubmit={save}>
+        <div class="say">
+          <div class="field">
+            <label for="days">Días sin mirar una pestaña</label>
+            <input id="days" type="number" min="1" max="365" required value={values.staleDays} onInput={set('staleDays')} />
+          </div>
+          <div class="field">
+            <label for="hour">Hora en que empieza tu mañana</label>
+            <input id="hour" type="number" min="0" max="23" required value={values.morningHour} onInput={set('morningHour')} />
+          </div>
+          <div class="field">
+            <label for="keys">Atajos de una letra</label>
+            <div><input id="keys" type="checkbox" checked={values.shortcuts} onChange={set('shortcuts')} /></div>
+          </div>
+          <div class="field">
+            <label for="sites">Sitios que nunca se leen ni se cierran</label>
+            <div>
+              <textarea id="sites" spellcheck={false} aria-describedby="sites-help" value={values.sensitive} onInput={set('sensitive')} />
+              <p id="sites-help">Uno por línea. Un dominio incluye todo lo que cuelga de él; el asterisco reemplaza cualquier texto.</p>
+            </div>
           </div>
         </div>
-        <div class="field">
-          <span />
-          <div><button type="submit" class="btn primary" disabled={!form}>Guardar ajustes</button></div>
+        <div class="table foot">
+          <div class="foot-act">
+            <button type="submit" class="go" disabled={!form}>Guardar ajustes</button>
+            <p>{form ? 'Hay cambios sin guardar.' : 'Todo está guardado.'}</p>
+          </div>
         </div>
       </form>
     </div>

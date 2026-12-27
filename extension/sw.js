@@ -24,7 +24,7 @@ async function showDashboard(active, view = 'hoy') {
 async function refreshBadge() {
   const state = await load();
   const count = openToday(state, Date.now()).length + state.candidates.length;
-  await chrome.action.setBadgeBackgroundColor({ color: '#0b6b4f' });
+  await chrome.action.setBadgeBackgroundColor({ color: '#7a1f33' });
   await chrome.action.setBadgeText({ text: count ? String(count) : '' });
 }
 

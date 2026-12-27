@@ -1,16 +1,21 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { isPending, openToday, returnsOn } from '../extension/lib/items.js';
 import { hostOf } from '../extension/lib/url.js';
-import { Button, Choice, Empty, Kind, KIND, longDate, moveRow, plural, postponed, shortDate, useKeepFocus, useKeys, useMedia, useSlide } from './kit.jsx';
+import { Button, Choice, effort, KIND, longDate, moveRow, plural, postponed, shape, shortDate, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
 
 const REASON = {
-  ignored: 'Archivada tras 30 días sin atenderla.', released: 'La soltaste.',
+  ignored: 'Archivada tras 30 días sin atenderla.', released: 'La archivaste.',
   deleted: 'La borraste de la nota.', moved: 'La moviste en Obsidian.',
 };
 const STATES = {
   pendientes: isPending,
   hechas: (item) => item.done,
   archivo: (item) => item.archived && !item.done,
+};
+const EMPTY = {
+  pendientes: 'Lo que cierres desde Por cerrar queda guardado aquí.',
+  hechas: 'Aquí quedan las que marques con Ya está.',
+  archivo: 'Aquí quedan las que archives y las que pasen 30 días sin atender.',
 };
 const PAGE = 100;
 const STAYS = ['snooze', 'today'];
@@ -23,24 +28,25 @@ const fold = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(
 function Details({ item, back, today, act, settle, settings, shortcuts }) {
   return (
     <>
-      <p class="where">{item.task && <span>{item.title}</span>}<span>{hostOf(item.url)}</span><span>{item.minutes} min</span></p>
+      {item.task && <p>{item.title}</p>}
       {item.summary && <p>{item.summary}</p>}
-      {item.noSummary && <p class="soft small">{item.summary ? 'Sin resumen: es la descripción que trae la página.' : 'Sin resumen ni descripción.'}</p>}
-      {item.archived && REASON[item.reason] && <p class="soft small">{REASON[item.reason]}</p>}
-      {back > 0 && <p class="small">Pospuesta. Vuelve a partir del <b>{longDate(back)}</b>.</p>}
-      {today && <p class="small">Está en Hoy.</p>}
-      <div class="actions">
-        <Button primary hint="↵" onPress={() => act(item, 'open')}>Reabrir</Button>
+      {item.noSummary && <p class="small">{item.summary ? 'Sin resumen: es la descripción que trae la página.' : 'Sin resumen ni descripción.'}</p>}
+      <p><b>{effort(item)}</b> en {hostOf(item.url)}</p>
+      {item.archived && REASON[item.reason] && <p>{REASON[item.reason]}</p>}
+      {back > 0 && <p>Pospuesta. Vuelve a partir del <b>{longDate(back)}</b>.</p>}
+      {today && <p>Está en Hoy.</p>}
+      <div class="acts">
+        <Button primary keys="Enter" onPress={() => act(item, 'open')}>Reabrir</Button>
         {isPending(item)
           ? (
             <>
-              <Button hint={shortcuts && 'E'} keys="E" onPress={() => settle(item, 'done', 'Marcada como hecha.')}>Ya está</Button>
-              {!back && <Button hint={shortcuts && 'P'} keys="P" onPress={() => settle(item, 'snooze', postponed(settings))}>Posponer 3 días</Button>}
-              {!today && <Button hint={shortcuts && 'H'} keys="H" onPress={() => settle(item, 'today', BROUGHT)}>Traer a hoy</Button>}
-              <Button hint={shortcuts && 'S'} keys="S" onPress={() => settle(item, 'release', 'Quedó en el archivo.')}>Soltar</Button>
+              <Button keys={shortcuts && 'E'} onPress={() => settle(item, 'done', 'Marcada como hecha.')}>Ya está</Button>
+              {!back && <Button keys={shortcuts && 'P'} onPress={() => settle(item, 'snooze', postponed(settings))}>En 3 días</Button>}
+              {!today && <Button keys={shortcuts && 'H'} onPress={() => settle(item, 'today', BROUGHT)}>Traer a hoy</Button>}
+              <Button keys={shortcuts && 'S'} onPress={() => settle(item, 'release', 'Quedó en el archivo.')}>Archivar</Button>
             </>
           )
-          : <Button hint={shortcuts && 'V'} keys="V" onPress={() => settle(item, 'restore', 'Volvió a pendientes.')}>Volver a pendientes</Button>}
+          : <Button keys={shortcuts && 'V'} onPress={() => settle(item, 'restore', 'Volvió a pendientes.')}>Volver a pendientes</Button>}
       </div>
     </>
   );
@@ -97,22 +103,21 @@ export function Saved({ state, act, shortcuts }) {
     v: decide('restore', 'Volvió a pendientes.'),
   }, shortcuts);
 
+  const filtered = words.length > 0 || kind !== 'todas';
+  const spot = (item) => (back(item) ? `vuelve el ${shortDate(back(item))}` : today.has(item.id) ? 'en Hoy' : waited(item.createdAt));
   return (
     <div class="saved">
-      <div class="head">
-        <h1 class="sr">Guardadas</h1>
-        <div class="search">
-          <input
-            ref={input} type="search" value={text} placeholder="Buscar en lo guardado" aria-label="Buscar en lo guardado"
-            aria-keyshortcuts="/" onInput={(event) => reset(setText)(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowDown') return;
-              event.preventDefault();
-              root.current?.querySelector('[data-row]')?.focus();
-            }}
-          />
-          {shortcuts && !text && <kbd aria-hidden="true">/</kbd>}
-        </div>
+      <div class="say">
+        <h1>Guardadas</h1>
+        <input
+          ref={input} class="search" type="search" value={text} placeholder="Buscar en lo guardado" aria-label="Buscar en lo guardado"
+          aria-keyshortcuts={shortcuts ? '/' : undefined} title={shortcuts ? 'Tecla /' : undefined} onInput={(event) => reset(setText)(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            root.current?.querySelector('[data-row]')?.focus();
+          }}
+        />
         <div class="tools">
           <Choice label="Estado" value={status} onChange={reset(setStatus)} options={[
             ['pendientes', 'Pendientes', matches.filter(STATES.pendientes).length],
@@ -123,25 +128,24 @@ export function Saved({ state, act, shortcuts }) {
         </div>
       </div>
       <p class="sr" role="status">{plural(list.length, 'resultado', 'resultados')}</p>
-      {list.length === 0
-        ? (
-          <Empty title={words.length || kind !== 'todas' ? 'Nada coincide' : 'No hay nada aquí'}>
-            <p class="soft">{words.length || kind !== 'todas'
-              ? 'Prueba con otra palabra o quita los filtros.'
-              : 'Las páginas que cierres desde Por cerrar quedan guardadas aquí.'}</p>
-            {(words.length > 0 || kind !== 'todas') && <Button onPress={() => { setText(''); setKind('todas'); input.current.focus(); }}>Quitar filtros</Button>}
-          </Empty>
-        )
-        : (
-          <div class="split">
-            <div class="list" ref={root} onKeyDown={moveRow} {...keepFocus}>
-              <ul>
-                {list.slice(0, limit).map((item) => {
+      <div class="split">
+        <div class="shelf">
+          {list.length === 0
+            ? (
+              <div class="bare">
+                <h2>{filtered ? 'Nada coincide' : 'El estante está vacío'}</h2>
+                <p>{filtered ? 'Prueba con otra palabra o quita los filtros.' : EMPTY[status]}</p>
+                {filtered && <Button onPress={() => { setText(''); setKind('todas'); input.current.focus(); }}>Quitar filtros</Button>}
+              </div>
+            )
+            : (
+              <ul class="pile" ref={root} onKeyDown={moveRow} {...keepFocus}>
+                {list.slice(0, limit).map((item, at) => {
                   const open = current?.id === item.id;
                   return (
-                    <li key={item.id} data-slide={item.id} class={`row${open ? ' current' : ''}`}>
+                    <li key={item.id} data-slide={item.id} style={shape(item.id, item.minutes, Math.max(13, list.length), list.length - at)} class={`row${open ? ' current' : ''}`}>
                       <button
-                        type="button" data-row class="pick" aria-expanded={wide ? undefined : open} aria-current={wide && open ? 'true' : undefined}
+                        type="button" data-row class={`book ${item.kind}${back(item) ? ' pale' : ''}`} aria-expanded={wide ? undefined : open} aria-current={wide && open ? 'true' : undefined}
                         onFocus={() => wide && setActive(item.id)}
                         onClick={() => setActive(!wide && open ? null : item.id)}
                         onDblClick={() => wide && act(item, 'open')}
@@ -152,27 +156,24 @@ export function Saved({ state, act, shortcuts }) {
                         }}
                       >
                         <span class="name">{item.task || item.title}</span>
-                        <span class="host">{hostOf(item.url)}</span>
-                        {back(item) > 0 && <span class="when"><span class="sr">Vuelve el </span>{shortDate(back(item))}</span>}
-                        {today.has(item.id) && <span class="when">Hoy</span>}
-                        <Kind kind={item.kind} />
+                        <span class="aside">{KIND[item.kind]}, {spot(item)}</span>
                       </button>
-                      {!wide && open && <div class="inline"><Details item={item} back={back(item)} today={today.has(item.id)} act={act} settle={settle} settings={settings} shortcuts={false} /></div>}
+                      {!wide && open && <div class="pages"><Details item={item} back={back(item)} today={today.has(item.id)} act={act} settle={settle} settings={settings} shortcuts={shortcuts} /></div>}
                     </li>
                   );
                 })}
               </ul>
-              {list.length > limit && <Button onPress={() => setLimit(limit + PAGE)}>Mostrar más</Button>}
-            </div>
-            {wide && current && (
-              <aside class={`preview ${current.kind}`} aria-label="Página elegida" data-slide={current.id}>
-                <Kind kind={current.kind} />
-                <h2>{current.task || current.title}</h2>
-                <Details item={current} back={back(current)} today={today.has(current.id)} act={act} settle={settle} settings={settings} shortcuts={shortcuts} />
-              </aside>
             )}
-          </div>
+          <div class="board" />
+          {list.length > limit && <Button onPress={() => setLimit(limit + PAGE)}>Mostrar más</Button>}
+        </div>
+        {wide && current && (
+          <aside class="chosen" aria-label="Página elegida" data-slide={current.id}>
+            <h2>{current.task || current.title}</h2>
+            <Details item={current} back={back(current)} today={today.has(current.id)} act={act} settle={settle} settings={settings} shortcuts={shortcuts} />
+          </aside>
         )}
+      </div>
     </div>
   );
 }

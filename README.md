@@ -5,7 +5,10 @@ collects the ones you have not looked at for three days, summarizes them on your
 Mac, closes them when you say so, and proposes up to three each morning. Tasks
 are kept in an Obsidian note. The interface and the notes are in Spanish.
 
-![Deciding on today's pages, undoing, and reviewing the list](docs/screenshots/recorrido.gif)
+Each page is a book on a bedside table: its colour is what to do with it (red do,
+blue read, green look up) and its thickness is the reading time.
+
+![Deciding on today's pages, undoing, and reviewing the pile](docs/screenshots/recorrido.gif)
 
 | Por cerrar | Guardadas, dark |
 |---|---|
@@ -64,7 +67,7 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
 
 Press `?` in the extension to see every shortcut. The main ones: `1` to `4`
 change section, arrows move through a list, space unticks a page, `⌘↵` saves and
-closes the list, `E`, `P` and `S` finish, postpone or release a page, `H` brings it to today, `Z` undoes
+closes the list, `E`, `P` and `S` finish, postpone or archive a page, `H` brings it to today, `Z` undoes
 and `/` searches. Single-letter shortcuts can be turned off in **Ajustes**.
 
 ## Permissions
@@ -122,7 +125,8 @@ npm test                # rules, note writer and local program
 npm install             # for the interface and the browser tests
 npm run build           # rebuilds extension/ui/dashboard.js after editing ui/
 npm run test:browser    # separate Chromium, temporary profile and vault
-npm run screens         # pictures, plus contrast and overflow checks; add -- --gif
+npm run screens         # pictures, plus contrast, overflow and style checks; add -- --gif
+node ui/icons.js        # redraws the icons from docs/icon.svg
 ```
 
 The interface lives in `ui/` and is written with Preact. Its bundle is committed,
@@ -132,4 +136,5 @@ a stand-in.
 
 ## License
 
-[MIT](LICENSE). The bundle includes [Preact](THIRD-PARTY.md), also MIT.
+[MIT](LICENSE). It includes [Preact](THIRD-PARTY.md), also MIT, and two
+[fonts](THIRD-PARTY.md) under the SIL Open Font License.
