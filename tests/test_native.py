@@ -12,6 +12,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NATIVE = os.path.join(ROOT, "native")
 sys.path.insert(0, NATIVE)
+import install  # noqa: E402
 import note_store as ns  # noqa: E402
 
 
@@ -325,11 +326,12 @@ class HostTest(NotesCase):
         with open(os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")) as handle:
             self.manifest = json.load(handle)
 
-    def install(self, *args, ok=True):
+    def install(self, *args, ok=True, typed=""):
         run = subprocess.run(
             [os.path.join(NATIVE, "install.command"), "--browser-dir", self.browser,
-             "--app-dir", self.app, *args], capture_output=True, text=True, input="")
+             "--app-dir", self.app, *args], capture_output=True, text=True, input=typed)
         self.assertEqual(run.returncode == 0, ok, run.stderr)
+        return run
 
     def call(self, message, origin=None, raw=None):
         data = raw if raw is not None else json.dumps(message).encode()
@@ -353,6 +355,95 @@ class HostTest(NotesCase):
     def test_garbage_gets_an_answer(self):
         for raw in (b"", b"\x01", b"\xff\xff\xff\xff", b"\x02\x00\x00\x00[]", b"\x01\x00\x00\x00{"):
             self.assertEqual(self.call(None, raw=raw)["error"], "bad_request")
+
+    def test_folder_and_extension_are_part_of_the_program(self):
+        # Nothing next to it can point the permission somewhere else.
+        other = os.path.join(self.vault, "otra")
+        with open(os.path.join(self.app, "config.json"), "w") as handle:
+            json.dump({"folder": other, "extension_id": "a" * 32}, handle)
+        with open(os.path.join(os.path.dirname(self.manifest["path"]), "note_store.py"), "w") as handle:
+            handle.write("raise SystemExit(9)")
+        self.assertTrue(self.call({"protocol": 1, "type": "sync", "items": [item()]})["ok"])
+        self.assertIn(ident(1), self.text())
+        self.assertFalse(os.path.exists(other))
+
+    def test_nothing_inherited_changes_what_runs(self):
+        with mock.patch.dict(os.environ, {"DEVELOPER_DIR": "/nowhere", "PYTHONHOME": "/nowhere", "PATH": "/nowhere"}):
+            self.assertEqual(self.call({"protocol": 1, "type": "ping"}), {"ok": True})
+
+    def test_python_is_not_looked_up_when_it_runs(self):
+        # /usr/bin/python3 trusts a list of tools that any program can write.
+        code = "import os, subprocess; print(subprocess.check_output(['/bin/ps', '-o', 'args=', '-p', str(os.getpid())], text=True))"
+        os.makedirs(os.path.join(self.vault, "build"))
+        program = install.build(os.path.join(self.vault, "build"), code.encode())
+        with open(program, "rb") as handle:
+            data = handle.read()
+        self.assertIn(os.fsencode(install.find_python()), data)
+        self.assertNotIn(b"\0/usr/bin/python3\0", data)
+        self.assertIn("Python", subprocess.run([program], capture_output=True, text=True).stdout)
+
+    def test_a_damaged_program_is_built_again(self):
+        with open(self.manifest["path"], "wb") as handle:
+            handle.write(b"junk")
+        self.install(typed="\n")
+        self.assertEqual(self.call({"protocol": 1, "type": "ping"}), {"ok": True})
+
+    def test_a_failed_update_keeps_the_old_version(self):
+        hosts = os.path.join(self.browser, "NativeMessagingHosts")
+        config = os.path.join(self.app, "config.json")
+        with open(config, "w") as handle:
+            json.dump({"folder": self.folder, "extension_id": "a" * 32}, handle)
+        os.chmod(hosts, 0o500)
+        self.addCleanup(os.chmod, hosts, 0o700)
+        self.install("--vault", self.vault, "--folder", "Otra", ok=False)
+        with open(config) as handle:
+            self.assertIn("extension_id", json.load(handle))
+
+    def test_uninstall_removes_an_interrupted_build(self):
+        os.mkdir(os.path.join(self.app, install.BUILD + "a_medias"))
+        self.install("--uninstall")
+        self.assertFalse(os.path.exists(self.app))
+
+    def test_program_is_signed_and_hardened(self):
+        program = self.manifest["path"]
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", program], check=True)
+        shown = subprocess.run(["/usr/bin/codesign", "-dv", program], capture_output=True, text=True).stderr
+        self.assertIn("runtime", shown)
+        self.assertIn("Identifier=dev.pestanas.notes", shown)
+
+    def test_macos_answers_for_the_program_and_not_for_python(self):
+        # Python must be a child: replacing the program would lose the permission.
+        code = "import os, sys, subprocess; sys.stdout.write(subprocess.check_output(['/bin/ps', '-o', 'comm=', '-p', str(os.getppid())], text=True))"
+        os.makedirs(os.path.join(self.vault, "build"))
+        program = install.build(os.path.join(self.vault, "build"), code.encode())
+        shown = subprocess.run([program], capture_output=True, text=True).stdout
+        self.assertTrue(shown.strip().endswith("/Pestanas"), shown)
+
+    def test_installing_again_keeps_the_same_program(self):
+        # Rebuilding it would lose the permission given by the owner.
+        before = os.stat(self.manifest["path"])
+        self.install(typed="\n")
+        after = os.stat(self.manifest["path"])
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+
+    def test_another_folder_replaces_the_program(self):
+        old = self.manifest["path"]
+        for name in ("host.py", "note_store.py"):  # Left by version 1.1.
+            open(os.path.join(self.app, name), "w").close()
+        self.install("--vault", self.vault, "--folder", "Otra")
+        self.assertFalse(os.path.exists(old))
+        self.assertEqual(len(os.listdir(self.app)), 2)
+        self.folder = os.path.join(self.vault, "Otra")
+        with open(os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")) as handle:
+            self.manifest = json.load(handle)
+        self.assertTrue(self.call({"protocol": 1, "type": "sync", "items": [item()]})["ok"])
+        self.assertIn(ident(1), self.text())
+
+    def test_installer_says_when_the_folder_cannot_be_used(self):
+        os.chmod(self.folder, 0)
+        self.addCleanup(os.chmod, self.folder, 0o700)
+        self.assertEqual(self.call({"protocol": 1, "type": "ping"})["error"], "no_access")
+        self.assertIn("Archivos y carpetas", self.install(typed="\n", ok=False).stderr)
 
     def test_installer_rejects_folders_outside_the_vault(self):
         self.install("--vault", self.vault, "--folder", "../x", ok=False)

@@ -103,6 +103,7 @@ main { padding-block: 28px 110px; }
 .row .host { flex: 0 1 auto; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); font-size: 14px; }
 .row .kind { min-width: 80px; }
 .row.kept .name { color: var(--soft); }
+.when { font-size: 13px; font-weight: 600; color: var(--soft); white-space: nowrap; }
 .stays { font-size: 13px; font-weight: 600; color: var(--action); white-space: nowrap; }
 input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(--action); flex: none; cursor: pointer; }
 .row label:has(:focus-visible), .pick:focus-visible { outline: 3px solid var(--action); outline-offset: -3px; }
@@ -150,6 +151,8 @@ form .field:last-child { border: 0; }
 /* Messages */
 .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 16px; margin: 14px 0; background: var(--sheet-2); border: 1px solid var(--line); border-radius: 8px; }
 .notice p { flex: 1 1 260px; }
+.problem { background: var(--sheet); border-left: 6px solid var(--hacer); margin: 0 0 18px; }
+.problem > div { flex: 1 1 320px; display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 progress { accent-color: var(--action); width: 220px; }
 .working { margin-bottom: 10px; }
 .loading::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 8px; vertical-align: -1px; border: 2px solid var(--line); border-top-color: var(--action); border-radius: 50%; animation: turn 1s linear infinite; }

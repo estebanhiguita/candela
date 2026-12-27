@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  act, applyNote, archiveIgnored, dayOf, emptyState, pickDaily, saveCandidate, toMessage, toSync, waitingForNote, week,
+  act, applyNote, archiveIgnored, dayOf, emptyState, openToday, pickDaily, returnsOn, saveCandidate, toMessage, toSync, waitingForNote, week,
 } from '../extension/lib/items.js';
 import { combine } from '../extension/lib/probe.js';
 import { DAY, DEFAULT_SETTINGS, exclusion, isSensitive, normalizeSite } from '../extension/lib/rules.js';
@@ -143,6 +143,58 @@ test('proposed and ignored for 30 days goes to the archive', () => {
   act(state, a.id, 'restore', NOW + 31 * DAY);
   archiveIgnored(state, NOW + 90 * DAY);
   assert.equal(a.archived, false, 'not proposed again yet');
+});
+
+test('a postponed page comes back on the third morning, and says so', () => {
+  const at = (day, hour) => new Date(2026, 0, day, hour).getTime();
+  const state = emptyState();
+  state.settings.morningHour = 7;
+  const { item } = settled(state, candidate(1), at(5, 0), false);
+  for (const [day, hour, back] of [[5, 22, 8], [5, 7, 8], [6, 3, 8]]) {
+    act(state, item.id, 'snooze', at(day, hour));
+    assert.equal(returnsOn(item, at(day, hour), 7), at(back, 7));
+  }
+  state.daily.date = '';
+  pickDaily(state, at(8, 6));
+  assert.deepEqual(openToday(state, at(8, 6)), []);
+  pickDaily(state, at(8, 7));
+  assert.deepEqual(openToday(state, at(8, 7)), [item]);
+  assert.equal(returnsOn(item, at(8, 7), 7), 0);
+  // Postponed by an older version, or before changing the hour of the morning.
+  item.snoozeUntil = at(12, 15);
+  assert.equal(returnsOn(item, at(9, 15), 7), at(13, 7));
+});
+
+test('any saved page can be brought to today, and taken back', () => {
+  const state = emptyState();
+  const { item } = settled(state, candidate(1), NOW, false);
+  item.proposedAt = 5;
+  act(state, item.id, 'snooze', NOW + 10);
+  state.daily = { date: dayOf(NOW, 7), ids: [] };
+  const daily = structuredClone(state.daily);
+  const { change } = act(state, item.id, 'today', NOW + 20);
+  act(state, item.id, 'today', NOW + 20);
+  assert.deepEqual(openToday(state, NOW + 20), [item]);
+  assert.equal(item.shownAt, NOW + 20);
+  const taken = structuredClone(state);
+  takeBack(taken, { items: { [item.id]: change }, daily }, new Set());
+  assert.deepEqual([taken.daily.ids, taken.items[item.id].proposedAt, taken.items[item.id].snoozeUntil > NOW + 20], [[], 5, true]);
+  // Left without an answer, it goes first the next morning, even before others that return.
+  for (let n = 0; n < 4; n += 1) settled(state, candidate(n + 2), NOW, false).item.snoozeUntil = NOW + 5;
+  pickDaily(state, NOW + DAY);
+  assert.equal(state.daily.ids[0], item.id);
+});
+
+test('pages brought before the morning check all stay', () => {
+  const state = emptyState();
+  const ids = [1, 2, 3, 4, 5].map((n) => settled(state, candidate(n), NOW - DAY, false).item.id);
+  for (const id of ids.slice(1)) act(state, id, 'today', NOW);
+  pickDaily(state, NOW + 1);
+  assert.deepEqual(state.daily.ids, ids.slice(1));
+  // The next day the limit is back.
+  for (const id of ids) state.items[id].snoozeUntil = NOW;
+  pickDaily(state, NOW + DAY);
+  assert.equal(state.daily.ids.length, 3);
 });
 
 test('a snoozed page returns when promised, even with a long queue', () => {

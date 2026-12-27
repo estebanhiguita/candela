@@ -2,7 +2,7 @@
 import { DAY, DEFAULT_SETTINGS } from './rules.js';
 
 export const ARCHIVE_AFTER = 30 * DAY;
-export const SNOOZE = 3 * DAY;
+const SNOOZE_DAYS = 3;
 export const DAILY = 3;
 /** How long a decision can be taken back. New lines wait this long for the note. */
 export const UNDO_TIME = 20_000;
@@ -25,6 +25,25 @@ export function dayOf(now, morningHour) {
   const date = new Date(now);
   date.setHours(date.getHours() - morningHour);
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+/** The first of the owner's mornings at or after a moment, some days later. */
+function morning(time, morningHour, days = 0) {
+  const date = new Date(time);
+  date.setHours(date.getHours() - morningHour);
+  date.setDate(date.getDate() + days);
+  date.setHours(morningHour, 0, 0, 0);
+  return date.getTime();
+}
+
+/** When a page postponed now can be proposed again. */
+export const postponedTo = (now, morningHour) => morning(now, morningHour, SNOOZE_DAYS);
+
+/** When a postponed page can be proposed again, or 0 if it is not postponed. */
+export function returnsOn(item, now, morningHour) {
+  if (!(item.snoozeUntil > now)) return 0;
+  const start = morning(item.snoozeUntil, morningHour);
+  return start < item.snoozeUntil ? morning(item.snoozeUntil, morningHour, 1) : start;
 }
 
 export const isPending = (item) => !item.done && !item.archived;
@@ -52,17 +71,20 @@ export function saveCandidate(state, candidate, now, waitForSummary) {
 }
 
 /** What a decision can change, to be able to take it back. */
-export function snapshot({ done, archived, reason, touchedAt, shownAt, snoozeUntil, doneAt = 0 }) {
-  return { done, archived, reason, touchedAt, shownAt, snoozeUntil, doneAt };
+export function snapshot({ done, archived, reason, touchedAt, shownAt, snoozeUntil, proposedAt, doneAt = 0 }) {
+  return { done, archived, reason, touchedAt, shownAt, snoozeUntil, proposedAt, doneAt };
 }
 
 export function act(state, id, action, now) {
   const item = state.items[id];
   if (!item) return null;
   const before = snapshot(item);
-  item.touchedAt = now;
+  // Choosing when to see a page keeps its place in the list.
+  if (action !== 'snooze' && action !== 'today') item.touchedAt = now;
   item.shownAt = 0;
-  if (action === 'snooze') item.snoozeUntil = now + SNOOZE;
+  if (action === 'snooze') item.snoozeUntil = postponedTo(now, state.settings.morningHour);
+  // Due now: if the day changes before it is seen, it goes first.
+  else if (action === 'today') Object.assign(item, { snoozeUntil: now, proposedAt: now, shownAt: now });
   else if (action === 'done') Object.assign(item, { done: true, doneAt: now });
   else if (action === 'release') Object.assign(item, { archived: true, reason: 'released' });
   else if (action === 'restore') {
@@ -75,6 +97,7 @@ export function act(state, id, action, now) {
     }
   } else if (action !== 'open') return null;
   if (action !== 'open') state.daily.ids = state.daily.ids.filter((other) => other !== id);
+  if (action === 'today') state.daily.ids.push(id);
   return { item, change: { before, after: snapshot(item) } };
 }
 
@@ -97,12 +120,17 @@ export function openToday(state, now) {
 export function pickDaily(state, now) {
   const today = dayOf(now, state.settings.morningHour);
   if (state.daily.date === today) return;
-  const due = (item) => (item.snoozeUntil ? 0 : 1);
+  // First the pages brought to today by hand, then the postponed ones.
+  const byHand = (item) => item.snoozeUntil > 0 && item.shownAt > 0;
+  const due = (item) => (byHand(item) ? 0 : item.snoozeUntil ? 1 : 2);
   const rank = { hacer: 0, consultar: 1, leer: 2 };
-  const chosen = Object.values(state.items)
-    .filter((item) => isPending(item) && item.snoozeUntil <= now && !(item.holdUntil > now))
+  const ready = Object.values(state.items)
+    .filter((item) => isPending(item) && item.snoozeUntil <= now && !(item.holdUntil > now));
+  // Those brought this very morning, before this ran, all stay.
+  const kept = ready.filter((item) => byHand(item) && dayOf(item.snoozeUntil, state.settings.morningHour) === today);
+  const chosen = ready
     .sort((a, b) => due(a) - due(b) || a.proposedAt - b.proposedAt || rank[a.kind] - rank[b.kind] || a.createdAt - b.createdAt)
-    .slice(0, DAILY);
+    .slice(0, Math.max(DAILY, kept.length));
   for (const item of chosen) Object.assign(item, { proposedAt: now, shownAt: item.shownAt || now, snoozeUntil: 0 });
   state.daily = { date: today, ids: chosen.map((item) => item.id) };
 }

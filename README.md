@@ -21,16 +21,19 @@ Needs macOS and Chrome 138 or later. There is no build step.
    where you want it.
 3. Optional, for Obsidian: double-click `native/install.command`. It asks for
    your vault and for a folder inside it, such as `Pestañas` or
-   `Personal/Pestañas`. The parent folder must exist. It needs the Python that
-   comes with Apple's command line tools (`xcode-select --install`).
+   `Personal/Pestañas`. The parent folder must exist. It needs Apple's command
+   line tools (`xcode-select --install`). If the vault is in iCloud, Documents or
+   Desktop, macOS asks whether **Pestanas** may use it: press **Allow**.
 4. In the extension, open **Ajustes** and press **Comprobar ahora**.
 5. If **Activar resúmenes** appears, press it once. Chrome then downloads its
    model.
 
-Without step 3 everything else works, and what should be written waits.
+Without step 3 everything else works, and what should be written waits. If the
+notes stop reaching Obsidian, every section says so and what to do.
 
-To update, replace the files, reload the extension and run the installer again.
-To remove the local program, run `native/install.command --uninstall`; the notes
+To update, replace the files, reload the extension and run the installer again;
+it offers the same folder. macOS may ask once more, because the permission belongs
+to the exact program that you allowed. To remove the local program, run `native/install.command --uninstall`; the notes
 stay. Removing the extension from Chrome deletes what it stored, but not the notes.
 
 ## How it behaves
@@ -44,6 +47,8 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   were already unloaded when you installed it must be looked at once.
 - **Closing:** only the tabs on the list you approved, after they are stored, and
   after checking again that they have not changed.
+- **Postponing:** a page set aside for three days says when it returns. Any saved
+  page can also be brought to today from **Guardadas**.
 - **Undo:** closing and every decision can be taken back for 20 seconds. Undoing a
   close opens the same tabs again. New pages wait that long before they are
   written to the note.
@@ -59,7 +64,7 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
 
 Press `?` in the extension to see every shortcut. The main ones: `1` to `4`
 change section, arrows move through a list, space unticks a page, `⌘↵` saves and
-closes the list, `E`, `P` and `S` finish, postpone or release a page, `Z` undoes
+closes the list, `E`, `P` and `S` finish, postpone or release a page, `H` brings it to today, `Z` undoes
 and `/` searches. Single-letter shortcuts can be turned off in **Ajustes**.
 
 ## Permissions
@@ -92,8 +97,14 @@ It does not ask for history, bookmarks, downloads or notifications.
 - Obvious session tokens are removed from saved addresses. An unusual one may
   remain.
 - The local program opens no ports, only answers this extension, and only uses
-  the two notes in the chosen folder. Your folder is stored in
-  `~/Library/Application Support/Pestanas Chrome/config.json`.
+  the two notes in the chosen folder. It is built on your Mac, in
+  `~/Library/Application Support/Pestanas Chrome`.
+- macOS never asks about Apple's own Python, it just refuses iCloud folders. So
+  Chrome starts a small signed program, built from `native/launcher.c`, which runs
+  the Python code. The permission goes to that program only, not to Chrome or to
+  Python, and it does not need Full Disk Access. macOS grants iCloud Drive as a
+  whole, so the code, the folder and the extension ID are built into the program:
+  changing any of them loses the permission.
 - Page content is treated as untrusted: it is shown as plain text and escaped in
   the notes.
 

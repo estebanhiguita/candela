@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
 import { openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
+import { hostFails, HostProblem } from './host.jsx';
 import { Button, plural, useKeys } from './kit.jsx';
 import { Review } from './review.jsx';
 import { Saved } from './saved.jsx';
@@ -11,6 +12,7 @@ import { Today } from './today.jsx';
 
 const popup = location.search === '?popup';
 const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', ajustes: 'Ajustes' };
+const ROUTES = popup ? ['hoy', 'cerrar'] : Object.keys(NAMES);
 document.documentElement.classList.toggle('popup', popup);
 
 const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
@@ -26,7 +28,7 @@ function Shortcuts({ dialog }) {
   const rows = [
     ['Cambiar de sección', '1', '2', '3', '4'], ['Deshacer lo último', 'Z'], ['Guardar y cerrar la lista', '⌘ ↵'],
     ['Moverse por una lista', '↑', '↓'], ['Marcar o desmarcar', 'espacio'], ['Marcar varias seguidas', '⇧ clic'], ['Marcar todas o ninguna', 'A'],
-    ['Abrir la página', '↵'], ['Ya está', 'E'], ['Posponer 3 días', 'P'], ['Soltar', 'S'], ['Volver a pendientes', 'V'],
+    ['Abrir la página', '↵'], ['Ya está', 'E'], ['Posponer 3 días', 'P'], ['Traer a hoy', 'H'], ['Soltar', 'S'], ['Volver a pendientes', 'V'],
     ['Buscar en lo guardado', '/'],
   ];
   return (
@@ -68,6 +70,11 @@ function App({ first }) {
   }, []);
 
   const go = useCallback((name) => {
+    // The popup is too small for some sections.
+    if (popup && !ROUTES.includes(name)) {
+      send({ type: 'show', view: name }).then(() => window.close());
+      return;
+    }
     history.replaceState(null, '', `#${name}`);
     setRoute(name);
     scrollTo(0, 0);
@@ -126,8 +133,13 @@ function App({ first }) {
     if (closed) parts.push(`${plural(closed, 'pestaña guardada y cerrada', 'pestañas guardadas y cerradas')}.`);
     if (kept) parts.push(`${plural(kept, 'sigue abierta porque cambió', 'siguen abiertas porque cambiaron')}.`);
     if (handled) parts.push(`${plural(handled, 'ya se había atendido', 'ya se habían atendido')} en otra ventana.`);
+    if (closed && hostFails(await load())) parts.push('Aún no llegan a Obsidian.');
     say(parts.join(' ') || 'Todas siguen abiertas.', token);
     summarize();
+  };
+  const sync = async () => {
+    const reply = await ask({ type: 'sync' });
+    if (reply) say(reply.value ? 'Obsidian está conectado.' : 'Obsidian sigue sin recibir tus páginas.');
   };
   const startAi = async () => {
     // Called before anything else, while the click still counts.
@@ -165,12 +177,11 @@ function App({ first }) {
 
   const shared = { state, shortcuts, popup, ready, notice };
   const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
-  const routes = popup ? ['hoy', 'cerrar'] : Object.keys(NAMES);
   return (
     <>
       <header>
         <nav aria-label="Secciones">
-          {routes.map((name) => (
+          {ROUTES.map((name) => (
             <a key={name} href={`#${name}`} aria-current={route === name ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(name); }}>
               {NAMES[name]}{counts[name] > 0 && <span class="count">{counts[name]}</span>}
               {name === 'ajustes' && !state.host.ok && state.host.error !== 'not_checked' && <span class="dot"><span class="sr">, Obsidian sin conectar</span></span>}
@@ -182,10 +193,11 @@ function App({ first }) {
           : <Button quiet hint={shortcuts && '?'} keys="?" onPress={() => dialog.current.showModal()}>Atajos</Button>}
       </header>
       <main ref={main} tabIndex={-1}>
+        {route !== 'ajustes' && hostFails(state) && <HostProblem state={state} sync={sync} />}
         {route === 'hoy' && <Today {...shared} act={act} go={go} />}
         {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep }).then(async () => setState(await load()))} scan={() => ask({ type: 'scan' }).then(summarize)} />}
         {route === 'guardadas' && <Saved {...shared} act={act} />}
-        {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} />}
+        {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} sync={sync} />}
       </main>
       <div class="toast-area" role="status">
         {toast && (

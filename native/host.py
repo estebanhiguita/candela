@@ -1,21 +1,16 @@
-#!/usr/bin/python3 -IB
 """Native messaging host: one JSON message in, one JSON message out.
 
 Chrome starts it for a single message and it exits right after. It opens no
-ports and accepts only the extension listed in config.json, which the installer
-writes next to this file.
+ports and accepts only one extension and one folder. The installer puts both,
+with this code, inside the program that launcher.c describes.
 """
 
 import errno
 import json
-import os
 import struct
 import sys
 
-HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, HERE)
-
-import note_store  # noqa: E402
+import note_store
 
 PROTOCOL = 1
 MAX_REQUEST = 8 * 1024 * 1024
@@ -44,20 +39,7 @@ def read_message(stream):
     return message
 
 
-def load_config():
-    try:
-        with open(os.path.join(HERE, "config.json"), encoding="utf-8") as handle:
-            config = json.load(handle)
-        folder, extension = config["folder"], config["extension_id"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise note_store.NoteError("bad_config")
-    if not isinstance(folder, str) or not os.path.isabs(folder):
-        raise note_store.NoteError("bad_config")
-    return folder, extension
-
-
-def handle(argv, stream):
-    folder, extension = load_config()
+def handle(folder, extension, argv, stream):
     if len(argv) < 2 or argv[1] != "chrome-extension://%s/" % extension:
         raise note_store.NoteError("forbidden")
     message = read_message(stream)
@@ -69,9 +51,9 @@ def handle(argv, stream):
     raise note_store.NoteError("bad_request", "type")
 
 
-def main():
+def main(folder, extension):
     try:
-        reply = handle(sys.argv, sys.stdin.buffer)
+        reply = handle(folder, extension, sys.argv, sys.stdin.buffer)
     except note_store.NoteError as error:
         reply = {"ok": False, "error": error.code}
     except OSError as error:
@@ -82,7 +64,3 @@ def main():
     data = json.dumps(reply).encode("utf-8")
     sys.stdout.buffer.write(struct.pack("=I", len(data)) + data)
     sys.stdout.buffer.flush()
-
-
-if __name__ == "__main__":
-    main()

@@ -1,8 +1,16 @@
 // Small pieces shared by every screen.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { postponedTo } from '../extension/lib/items.js';
 
 export const KIND = { hacer: 'Hacer', consultar: 'Consultar', leer: 'Leer' };
 export const plural = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
+const DATE = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long' });
+const SHORT = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' });
+/** "martes, 6 de enero" reads better here without its comma. */
+export const longDate = (time) => DATE.format(time).replace(',', '');
+export const shortDate = (time) => SHORT.format(time);
+/** What a postponed page says. */
+export const postponed = (settings) => `Pospuesta hasta el ${longDate(postponedTo(Date.now(), settings.morningHour))}.`;
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The hint is drawn for the eyes; assistive technology gets aria-keyshortcuts. */

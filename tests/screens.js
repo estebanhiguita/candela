@@ -47,8 +47,8 @@ async function seed({ pages, day, tabId, options }) {
     const old = n > 13;
     items[id] = {
       id, url, title, task, kind, minutes, summary, keys: [id], noSummary: false, ai: 'settled', text: '', words: 900,
-      createdAt: now - (old ? 1 : 9) * day - n * 1000, touchedAt: now - 2 * day - n * 1000, shownAt: 0, snoozeUntil: 0,
-      proposedAt: n < 3 ? now : 0, base: null, done: old && n < 17, archived: n === 17, reason: n === 17 ? 'released' : '', doneAt: old ? now - day : 0,
+      createdAt: now - (old ? 1 : 9) * day - n * 1000, touchedAt: now - 2 * day - n * 1000, shownAt: 0, snoozeUntil: n === 4 || n === 8 ? now + 3 * day : 0,
+      proposedAt: n < 3 ? now : 0, base: { done: old && n < 17, archived: n === 17 }, done: old && n < 17, archived: n === 17, reason: n === 17 ? 'released' : '', doneAt: old ? now - day : 0,
     };
     ids.push(id);
   });
@@ -60,8 +60,8 @@ async function seed({ pages, day, tabId, options }) {
   hour.setHours(hour.getHours() - state.settings.morningHour);
   await chrome.storage.local.set({ state: {
     ...state, items: options.empty ? {} : items, candidates: options.empty ? [] : candidates,
-    daily: { date: `${hour.getFullYear()}-${hour.getMonth() + 1}-${hour.getDate()}`, ids: options.empty ? [] : ids.slice(0, 3) },
-    skipped: { draft: 2, unknown: 1 }, host: { ok: true, error: '' }, openedOn: 'x', scannedOn: 'x',
+    daily: { date: `${hour.getFullYear()}-${hour.getMonth() + 1}-${hour.getDate()}`, ids: options.empty ? [] : ids.slice(0, options.today ?? 3) },
+    skipped: { draft: 2, unknown: 1 }, host: options.host ?? { ok: true, error: '' }, openedOn: 'x', scannedOn: 'x',
   } });
 }
 
@@ -148,6 +148,23 @@ try {
     await shot(`popup-hoy${end}`);
     await open('hoy', { dark, empty: true, height: 620 });
     await shot(`vacio${end}`);
+    const host = { ok: false, error: 'no_access' };
+    for (const view of ['hoy', 'cerrar', 'guardadas', 'ajustes']) {
+      await open(view, { dark, host });
+      assert.deepEqual(await page.evaluate(audit), [], `${view} without Obsidian`);
+    }
+    // Pages can be brought to today without a limit.
+    await open('hoy', { dark, today: 9, width: 360, height: 740 });
+    assert.deepEqual(await page.evaluate(audit), [], 'many for today');
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await open('guardadas', { dark, host });
+    await page.locator('[data-row]').nth(4).focus();
+    await shot(`aviso${end}`);
+    await open('guardadas', { dark, host, width: 360, height: 740 });
+    await page.locator('[data-row]').nth(4).click();
+    await shot(`aviso-360${end}`);
+    await open('hoy', { dark, popup: true, host, width: 420, height: 580 });
+    await shot(`popup-aviso${end}`);
   }
 
   await open('cerrar', { width: 1000, height: 860 });

@@ -1,0 +1,45 @@
+// Tells, on every screen, that the notes are not reaching Obsidian and what to do.
+import { waitingForNote } from '../extension/lib/items.js';
+import { Button, plural } from './kit.jsx';
+
+const INSTALL = 'Abre native/install.command, en la carpeta donde guardaste Pestañas';
+const PROBLEM = {
+  not_installed: ['El programa local no está instalado.', `${INSTALL}, y elige tu bóveda.`],
+  folder_missing: ['No se encuentra la carpeta de tu bóveda.', `${INSTALL}, y elígela otra vez.`],
+  no_access: ['macOS no dejó abrir la carpeta de tu bóveda.', `${INSTALL}, y pulsa Permitir cuando macOS pregunte por «Pestanas». Si no pregunta, actívalo en Ajustes del Sistema, Privacidad y seguridad, Archivos y carpetas.`],
+  timeout: ['Tu bóveda tardó demasiado en responder.', 'Si macOS pregunta por «Pestanas», pulsa Permitir. Si no, se intentará de nuevo.'],
+  icloud_pending: ['iCloud todavía no ha descargado la nota.', 'Abre Obsidian un momento; se intentará de nuevo.'],
+  busy: ['La nota se está editando.', 'Se intentará de nuevo en unos minutos.'],
+  not_text: ['La nota tiene un formato que no se puede leer y no se cambió nada.', 'Revisa Tareas.md y Archivo.md en Obsidian.'],
+  unsafe_file: ['Una de las notas es un enlace o no es un archivo normal, y no se tocó.', 'Revisa Tareas.md y Archivo.md en la carpeta de Pestañas de tu bóveda.'],
+  unsafe_folder: ['La carpeta de las notas es un enlace a otro lugar, y no se tocó.', `${INSTALL}, y elige la carpeta verdadera.`],
+  too_big: ['La nota es demasiado grande para leerla.', 'Mueve parte de Archivo.md o Tareas.md a otra nota.'],
+  io_error: ['El Mac no pudo leer o escribir la nota.', 'Comprueba que haya espacio libre y que la carpeta se abra en Obsidian; se intentará de nuevo.'],
+};
+const OTHER = ['El programa local no respondió bien.', `${INSTALL}, para instalarlo de nuevo.`];
+/** These pass without help, so they only matter while something waits. */
+const PASSING = ['timeout', 'icloud_pending', 'busy'];
+
+/** Whether the owner should know. Not using Obsidian at all is fine. */
+export function hostFails(state) {
+  const { ok, error } = state.host;
+  if (ok || error === 'not_checked') return false;
+  if (error === 'not_installed') return Object.values(state.items).some((item) => item.base);
+  return !PASSING.includes(error) || waitingForNote(state) > 0;
+}
+
+export function HostProblem({ state, sync }) {
+  const [what, step] = PROBLEM[state.host.error] ?? OTHER;
+  const waiting = waitingForNote(state);
+  return (
+    <section class="notice problem" aria-label="Problema con Obsidian">
+      <div>
+        <p><b>Obsidian no recibe tus páginas.</b> {what}</p>
+        <p>{step}</p>
+        <p class="soft small">Todo está a salvo en la extensión.{waiting > 0
+          && ` ${plural(waiting, 'cambio se escribirá solo', 'cambios se escribirán solos')} en la nota cuando se resuelva.`}</p>
+      </div>
+      <Button onPress={sync}>Comprobar ahora</Button>
+    </section>
+  );
+}

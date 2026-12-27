@@ -1,19 +1,17 @@
 import { useState } from 'preact/hooks';
 import { waitingForNote } from '../extension/lib/items.js';
+import { hostFails, HostProblem } from './host.jsx';
 import { Button, plural } from './kit.jsx';
 
-const HOST_TEXT = {
+const IDLE = {
   not_checked: 'Todavía no se ha comprobado la conexión.',
-  not_installed: 'El programa local no está instalado. Las tareas se guardan aquí y se escribirán cuando lo instales.',
-  folder_missing: 'No se encuentra la bóveda. Vuelve a instalar el programa local y elige la carpeta.',
-  no_access: 'macOS no dio permiso para usar la carpeta. Revísalo en Ajustes del Sistema, Privacidad y seguridad, Archivos y carpetas.',
-  icloud_pending: 'iCloud todavía no ha descargado la nota. Abre Obsidian un momento; se intentará de nuevo.',
-  busy: 'La nota se está editando. Se intentará de nuevo en unos minutos.',
+  not_installed: 'Sin conectar. Si usas Obsidian, abre native/install.command, en la carpeta donde guardaste Pestañas. Mientras tanto, todo se guarda aquí.',
   timeout: 'La bóveda tardó demasiado en responder. Se intentará de nuevo.',
-  not_text: 'La nota tiene un formato que no se puede leer. No se cambió nada.',
+  icloud_pending: 'iCloud todavía no ha descargado la nota. Se intentará de nuevo.',
+  busy: 'La nota se está editando. Se intentará de nuevo.',
 };
 
-export function Settings({ state, ask, say, ready, notice }) {
+export function Settings({ state, ask, say, sync, ready, notice }) {
   const { host, settings } = state;
   const [form, setForm] = useState(null);
   const values = form ?? { ...settings, sensitive: settings.sensitive.join('\n') };
@@ -38,11 +36,13 @@ export function Settings({ state, ask, say, ready, notice }) {
       <section class="field">
         <h2>Obsidian</h2>
         <div>
-          <p class={host.ok ? 'state on' : 'state off'}>{host.ok
-            ? 'Conectado: las tareas se escriben en tu bóveda.'
-            : HOST_TEXT[host.error] ?? 'El programa local no respondió bien. Vuelve a instalarlo si sigue pasando.'}</p>
-          {waiting > 0 && <p class="soft">{plural(waiting, 'cambio espera', 'cambios esperan')} para escribirse en la nota.</p>}
-          <Button onPress={() => ask({ type: 'sync' })}>Comprobar ahora</Button>
+          {hostFails(state) ? <HostProblem state={state} sync={sync} /> : (
+            <>
+              <p class={host.ok ? 'state on' : 'state off'}>{IDLE[host.error] ?? 'Conectado: las tareas se escriben en tu bóveda.'}</p>
+              {waiting > 0 && <p class="soft">{plural(waiting, 'cambio espera', 'cambios esperan')} para escribirse en la nota.</p>}
+              <Button onPress={sync}>Comprobar ahora</Button>
+            </>
+          )}
         </div>
       </section>
       <section class="field">

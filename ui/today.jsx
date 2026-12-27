@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { openToday, week } from '../extension/lib/items.js';
+import { isPending, openToday, week } from '../extension/lib/items.js';
 import { hostOf } from '../extension/lib/url.js';
-import { Button, calm, Empty, Kind, KIND, plural, useKeys } from './kit.jsx';
+import { Button, calm, Empty, Kind, KIND, plural, postponed, useKeys } from './kit.jsx';
 
 const LEAVE = 240;
+
 
 /**
  * The pages of the day as sheets of a card index: the one in front can be read
  * and decided, the others show their tab behind it.
  */
-function Deck({ items: current, act, shortcuts }) {
+function Deck({ items: current, act, settings }) {
+  const { shortcuts } = settings;
   const [front, setFront] = useState(current[0].id);
   // What is on screen while a sheet leaves, even if the state already moved on.
   const [leaving, setLeaving] = useState(null);
@@ -62,7 +64,7 @@ function Deck({ items: current, act, shortcuts }) {
   useKeys({
     Enter: here(start),
     e: here(() => decide('done', 'Marcada como hecha.')),
-    p: here(() => decide('snooze', 'Vuelve en tres días.')),
+    p: here(() => decide('snooze', postponed(settings))),
     s: here(() => decide('release', 'Quedó en el archivo.')),
     ArrowRight: () => turn(1),
     ArrowLeft: () => turn(-1),
@@ -104,7 +106,7 @@ function Deck({ items: current, act, shortcuts }) {
         <div class="actions">
           <Button primary={!opened} hint="↵" onPress={start}>{opened ? 'Abrir otra vez' : 'Hacer ahora'}</Button>
           <Button primary={opened} hint={shortcuts && 'E'} keys="E" onPress={() => decide('done', 'Marcada como hecha.')}>Ya está</Button>
-          <Button hint={shortcuts && 'P'} keys="P" onPress={() => decide('snooze', 'Vuelve en tres días.')}>Posponer 3 días</Button>
+          <Button hint={shortcuts && 'P'} keys="P" onPress={() => decide('snooze', postponed(settings))}>Posponer 3 días</Button>
           <Button hint={shortcuts && 'S'} keys="S" onPress={() => decide('release', 'Quedó en el archivo.')}>Soltar</Button>
         </div>
       </article>
@@ -127,6 +129,7 @@ function Week({ state }) {
 export function Today({ state, act, go, shortcuts, popup, notice }) {
   const items = openToday(state, Date.now());
   const waiting = state.candidates;
+  const saved = Object.values(state.items).some(isPending);
   const [announce, setAnnounce] = useState('');
   const count = items.length;
   const before = useRef(count);
@@ -141,10 +144,11 @@ export function Today({ state, act, go, shortcuts, popup, notice }) {
         <h1 class={count ? 'title' : 'sr'}>{count ? `Para hoy, unos ${plural(items.reduce((sum, i) => sum + i.minutes, 0), 'minuto', 'minutos')}` : 'Hoy'}</h1>
         {notice}
         {count
-          ? <Deck items={items} act={act} shortcuts={shortcuts} />
+          ? <Deck items={items} act={act} settings={state.settings} />
           : (
             <Empty title={waiting.length ? 'Nada pendiente para hoy' : 'Todo al día'}>
-              <p class="soft">Mañana aparecen aquí hasta tres de tus páginas guardadas.</p>
+              <p class="soft">Cada mañana aparecen aquí hasta tres de tus páginas guardadas.{saved && ' También puedes traer una ahora.'}</p>
+              {saved && <Button onPress={() => go('guardadas')}>Elegir en Guardadas</Button>}
             </Empty>
           )}
         <p class="sr" role="status">{announce}</p>

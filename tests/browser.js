@@ -336,6 +336,59 @@ try {
     await opened.close();
   });
 
+  await step('a saved page is postponed, says when it returns and comes to today', async () => {
+    await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#guardadas`);
+    await dashboard.reload();
+    await dashboard.locator('.row').nth(1).waitFor();
+    const row = dashboard.locator('.row').nth(1);
+    const name = await row.locator('.name').textContent();
+    const saved = async () => Object.values((await state()).items).find((i) => (i.task || i.title) === name);
+    await row.locator('[data-row]').focus();
+    await dashboard.keyboard.press('p');
+    await dashboard.getByText('Vuelve a partir del').waitFor();
+    await dashboard.locator('.toast', { hasText: /Pospuesta hasta el \p{L}+ \d+ de \p{L}+\./u }).waitFor();
+    assert.equal(await row.locator('.name').textContent(), name, 'keeps its place');
+    assert.equal(await dashboard.evaluate(() => document.activeElement.querySelector('.name')?.textContent), name, 'keeps the focus');
+    assert.equal(await dashboard.getByRole('button', { name: 'Posponer 3 días' }).count(), 0);
+    await dashboard.keyboard.press('z');
+    await until(async () => !(await saved()).snoozeUntil, 'undone');
+    await dashboard.getByRole('button', { name: 'Posponer 3 días' }).click();
+    await until(async () => (await saved()).snoozeUntil > Date.now(), 'postponed');
+    await dashboard.getByRole('button', { name: 'Traer a hoy' }).click();
+    await dashboard.getByText('Está en Hoy.', { exact: true }).waitFor();
+    await dashboard.keyboard.press('1');
+    await dashboard.locator('.tab', { hasText: (await saved()).title }).waitFor();
+    // An empty day leads to the saved pages.
+    await patch({ daily: { ids: [] } });
+    await dashboard.getByRole('button', { name: 'Elegir en Guardadas' }).click();
+    await dashboard.locator('.row').first().waitFor();
+  });
+
+  await step('a folder that macOS refuses is explained on every screen', async () => {
+    const folder = path.dirname(tasks);
+    const problem = dashboard.getByRole('region', { name: 'Problema con Obsidian' });
+    await dashboard.waitForTimeout(500);
+    fs.chmodSync(folder, 0);
+    try {
+      await dashboard.locator('.row [data-row]').first().focus();
+      await dashboard.keyboard.press('e');
+      await until(async () => (await state()).host.error === 'no_access', 'refused');
+      for (const view of ['hoy', 'cerrar', 'guardadas', 'ajustes']) {
+        await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#${view}`);
+        assert.match(await problem.innerText(), /a salvo en la extensión\. 1 cambio se escribirá solo/, view);
+        assert.match(await problem.innerText(), /install\.command.*pulsa Permitir/, view);
+      }
+      await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html?popup#hoy`);
+      await problem.getByRole('button', { name: 'Comprobar ahora' }).click();
+      await dashboard.getByText('Obsidian sigue sin recibir').waitFor();
+    } finally {
+      fs.chmodSync(folder, 0o700);
+    }
+    await problem.getByRole('button', { name: 'Comprobar ahora' }).click();
+    await dashboard.getByText('Obsidian está conectado.').waitFor();
+    assert.equal(await problem.count(), 0);
+  });
+
   await step('settings accept a new private site', async () => {
     await dashboard.goto(`chrome-extension://${id}/ui/dashboard.html#ajustes`);
     await dashboard.reload();
