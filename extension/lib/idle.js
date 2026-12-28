@@ -5,7 +5,7 @@ import { exclusive, getSeen, groupByUrl, isFresh, PROBE, readTabs, saveAndClose,
 import { probe } from './probe.js';
 import { DAY, exclusion, lastSeen } from './rules.js';
 import { load } from './store.js';
-import { guess, oneLine } from './text.js';
+import { guess, nameOf } from './text.js';
 import { hostOf, isWeb, urlKey } from './url.js';
 
 /** Unused for this long. */
@@ -44,14 +44,6 @@ async function inUse(tab, timeout = 2000) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** What an unreadable page can still be called. Chrome fills a missing title with the address. That may carry a token. */
-function nameOf(tab) {
-  const title = oneLine(tab.title ?? '', 200);
-  const host = hostOf(tab.url);
-  const address = isWeb(title) || (!/\s/.test(title) && title.startsWith(host.replace(/^www\./, '')));
-  return title && !address ? title : host;
 }
 
 /**

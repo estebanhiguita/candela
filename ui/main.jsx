@@ -5,6 +5,7 @@ import { openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
 import { emptyMemory, LASTING } from '../extension/lib/memory.js';
 import { Tabs } from './address.jsx';
+import { Current } from './current.jsx';
 import { hostFails, HostProblem } from './host.jsx';
 import { Button, plural, useKeys, useReturn } from './kit.jsx';
 import { Memory, MemoryNotice, SleepReport } from './memory.jsx';
@@ -72,12 +73,31 @@ function App({ first, firstMemory }) {
     setToast({ text, undo });
     timer.current = setTimeout(setToast, time, null);
   }, []);
+  /** What was saved by hand, here, in another window or from the menu of a tab. */
+  const tell = useCallback((news, undo, left) => {
+    if (document.visibilityState !== 'visible') return;
+    say(news.text, undo, undo ? Math.max(left, 6000) : news.trouble ? UNDO_TIME : 6000);
+    // In another window it may go unnoticed: it is told again on the way back.
+    if (document.hasFocus()) send({ type: 'seen', at: news.at });
+  }, [say]);
+  const last = useCallback(async () => {
+    const reply = await send({ type: 'undoable' });
+    const { undo, news } = reply?.value ?? {};
+    if (news && !news.seen) tell(news, news.token && news.token === undo?.token ? undo.token : null, undo?.left);
+    // The popup forgets everything when it closes, but the decision can still be undone.
+    else if (undo && !spoke.current) say(news && news.token === undo.token ? news.text : 'Todavía puedes deshacer lo último.', undo.token, undo.left);
+  }, [say, tell]);
   const ask = useCallback(async (message) => {
     const reply = await send(message);
     if (reply?.ok) return { value: reply.value };
     say('No se pudo completar. No se perdió nada; inténtalo de nuevo.');
     return null;
   }, [say]);
+  const learn = (states) => {
+    setAi(states);
+    // The worker cannot ask Chrome, and saves pages by itself from the menu of a tab.
+    chrome.storage.local.set({ summaries: isReady(states) });
+  };
   const summarize = useCallback(async () => {
     // Chrome's model needs a lot of memory: it waits until there is enough.
     if (short(await loadMemory())) return;
@@ -105,10 +125,11 @@ function App({ first, firstMemory }) {
         const free = ({ state, error } = {}) => state === 'calm' || LASTING.includes(error);
         if (oldValue && !free(oldValue) && free(newValue)) summarize();
       }
+      if (area === 'session' && changes.saved?.newValue?.seen === false) tell(changes.saved.newValue, changes.saved.newValue.token, UNDO_TIME);
       if (area !== 'local' || !changes.state) return;
       const next = await load();
       setState(next);
-      if (next.candidates.some((c) => c.ai === 'pending')) summarize();
+      if ([...next.candidates, ...Object.values(next.items)].some((entry) => entry.ai === 'pending')) summarize();
     };
     const hash = async () => {
       setRoute(routeFrom(await load()));
@@ -116,11 +137,8 @@ function App({ first, firstMemory }) {
     };
     chrome.storage.onChanged.addListener(change);
     addEventListener('hashchange', hash);
-    availability().then(setAi);
-    // The popup forgets everything when it closes, but the decision can still be undone.
-    send({ type: 'undoable' }).then((reply) => {
-      if (reply?.value && !spoke.current) say('Todavía puedes deshacer lo último.', reply.value.token, reply.value.left);
-    });
+    availability().then(learn);
+    last();
     send({ type: 'opened' }).then(summarize);
     send({ type: 'memory' });
     summarize();
@@ -141,9 +159,15 @@ function App({ first, firstMemory }) {
     setToast(null);
     const reply = await ask({ type: 'undo', token });
     if (!reply) return;
-    const { done, opened } = reply.value;
+    const { done, opened, kept } = reply.value;
     if (!done) say('Ya no se puede deshacer. Búscala en Guardadas.');
-    else say(opened ? `${plural(opened, 'pestaña abierta', 'pestañas abiertas')} otra vez.` : 'Deshecho.');
+    else {
+      const parts = [];
+      if (opened) parts.push(`${plural(opened, 'pestaña abierta', 'pestañas abiertas')} otra vez.`);
+      if (kept === 1) parts.push('Sigue guardada una, porque su página todavía puede cerrarse.');
+      if (kept > 1) parts.push(`Siguen guardadas ${kept}, porque sus páginas todavía pueden cerrarse.`);
+      say(parts.join(' ') || 'Deshecho.');
+    }
   };
   const close = async (chosen, keep) => {
     const reply = await ask({
@@ -173,7 +197,7 @@ function App({ first, firstMemory }) {
     setProgress(0);
     const ok = await work;
     setProgress(null);
-    setAi(await availability());
+    learn(await availability());
     say(ok ? 'Resúmenes activados.' : 'Chrome no pudo activar los resúmenes en este Mac.');
     summarize();
   };
@@ -183,7 +207,10 @@ function App({ first, firstMemory }) {
     m: () => go('memoria'), z: undo, '?': () => !popup && dialog.current.showModal(),
   }, shortcuts);
 
-  useReturn(() => { send({ type: 'returned' }); });
+  useReturn(() => {
+    send({ type: 'returned' });
+    last();
+  });
 
   const pending = [...state.candidates, ...Object.values(state.items)].filter((entry) => entry.ai === 'pending').length;
   let notice = null;
@@ -223,6 +250,7 @@ function App({ first, firstMemory }) {
   const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
   return (
     <Tabs.Provider value={{ ask, say, popup }}>
+      {popup && <Current state={state} ask={ask} />}
       <header>
         {!popup && <span class="brand">Pestañas</span>}
         <nav aria-label="Secciones">

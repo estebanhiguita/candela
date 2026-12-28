@@ -29,3 +29,52 @@ export async function until(check, what) {
   }
   assert.fail(`timeout: ${what}`);
 }
+
+/**
+ * The real popup, opened from the icon of the window in front. Playwright does not
+ * list it, so it is driven through the protocol. Chrome closes it by itself when
+ * another tab comes to the screen.
+ */
+export async function openPopup(context, worker) {
+  const cdp = await context.newCDPSession(context.pages()[0]);
+  const find = async () => (await cdp.send('Target.getTargets')).targetInfos.find((t) => t.url.endsWith('?popup'));
+  await worker.evaluate(() => chrome.action.openPopup());
+  let target;
+  await until(async () => { target = await find(); return target; }, 'popup');
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: false });
+  const waiting = new Map();
+  let count = 0;
+  cdp.on('Target.receivedMessageFromTarget', ({ message }) => {
+    const { id, result, error } = JSON.parse(message);
+    waiting.get(id)?.(error ? Promise.reject(new Error(error.message)) : result);
+    waiting.delete(id);
+  });
+  const send = (method, params = {}) => new Promise((resolve) => {
+    waiting.set(count += 1, resolve);
+    cdp.send('Target.sendMessageToTarget', { sessionId, message: JSON.stringify({ id: count, method, params }) }).catch(resolve);
+  });
+  const evaluate = async (expression) => {
+    const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    return result?.value;
+  };
+  const text = () => evaluate('document.body.innerText');
+  return {
+    evaluate, text,
+    has: (words) => until(async () => (await text())?.includes(words), `popup says: ${words}`),
+    async press(key, code = key, keyCode = { Tab: 9, Enter: 13 }[key]) {
+      const event = { key, code, windowsVirtualKeyCode: keyCode, ...(key === 'Enter' ? { text: '\r' } : key.length === 1 ? { text: key } : {}) };
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', ...event });
+      // Pressing it may have closed the popup.
+      if (await find()) await Promise.race([send('Input.dispatchKeyEvent', { type: 'keyUp', ...event }), new Promise((r) => { setTimeout(r, 300); })]);
+    },
+    async click(name) {
+      const at = await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === ${JSON.stringify(name)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await Promise.race([send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }), new Promise((r) => { setTimeout(r, 300); })]);
+    },
+    gone: () => until(async () => !(await find()), 'popup closed'),
+    async close() {
+      if (await find()) await cdp.send('Target.closeTarget', { targetId: target.targetId });
+      await until(async () => !(await find()), 'popup closed');
+    },
+  };
+}

@@ -223,7 +223,7 @@ async function closeApproved(approved, keep, waitForSummary, other) {
 }
 
 /** A page may ask whether to leave it. Do not let that hold back the others. */
-async function closeTab(id) {
+export async function closeTab(id) {
   await Promise.race([
     chrome.tabs.remove(id).catch(() => {}),
     new Promise((resolve) => { setTimeout(resolve, CLOSE_WAIT); }),

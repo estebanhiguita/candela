@@ -162,6 +162,12 @@ try {
   const page = context.pages().find((p) => p.url().startsWith(base));
   await until(() => worker.evaluate(async () => (await chrome.storage.local.get('state')).state?.host.at), 'first check');
 
+  // The popup is shown here inside a tab, so the one under it is invented.
+  await page.addInitScript(() => {
+    if (location.search !== '?popup') return;
+    const query = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = async (what) => (what.active ? [(await chrome.storage.session.get('current')).current] : query(what));
+  });
   // The worker would look at the real tabs and ask the program that is not there.
   await page.addInitScript(() => {
     if (location.protocol !== 'chrome-extension:') return;
@@ -178,10 +184,15 @@ try {
   const open = async (view, { width = 1280, height = 860, dark = false, popup = false, ...options } = {}) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: options.motion ? 'no-preference' : 'reduce' });
-    await worker.evaluate(() => chrome.storage.session.remove('undo'));
     const tabId = await worker.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['TAB'] }))[0].tabId);
     await worker.evaluate(seed, { pages: options.pages ?? PAGES, day: DAY, tabId, options: { ...options, pages: null } });
     await page.goto('about:blank');
+    await worker.evaluate(async ({ current, news }) => {
+      await chrome.storage.session.remove(['undo', 'saved']);
+      const record = { token: 't', at: Date.now(), items: {}, tabs: [], kept: [] };
+      if (news) await chrome.storage.session.set({ saved: { at: Date.now(), seen: false, last: news.text, ...news }, ...(news.token && { undo: record }) });
+      await chrome.storage.session.set({ current });
+    }, { news: options.news, current: { id: 1, url: 'https://cielo.example/planetas', title: 'Qué planetas se ven esta semana', ...options.current } });
     await worker.evaluate(fakeMemory, { pages: options.empty ? [] : options.pages ?? PAGES, now: Date.now(), kind: options.memory ?? 'calm' });
     await page.goto(`${base}${popup ? '?popup' : ''}${view ? `#${view}` : ''}`);
     await page.waitForSelector('main');
@@ -199,7 +210,8 @@ try {
     await check(name);
     await page.screenshot({ path: path.join(shots, `${name}.png`) });
   };
-  const SIZES = [[1280, 860], [760, 900], [360, 740]];
+  // `--popup` only takes those of the popup.
+  const SIZES = process.argv.includes('--popup') ? [] : [[1280, 860], [760, 900], [360, 740]];
 
   const themes = process.argv.includes('--light') ? [false] : process.argv.includes('--dark') ? [true] : [false, true];
   for (const dark of themes) {
@@ -303,10 +315,24 @@ try {
     await shot(`popup-por-cerrar${end}`);
     await open('cerrar', popup);
     await page.locator('.book .address').first().click();
-    await page.locator('.jump').waitFor();
+    await page.locator('.where .jump').waitFor();
     await shot(`popup-ir${end}`);
     await open('', { ...popup, memory: 'tight' });
     await shot(`popup-memoria${end}`);
+    for (const [name, state] of Object.entries({
+      guardada: { news: { text: 'Guardada y cerrada: «Dónde ver la lluvia de estrellas».', trouble: false, token: 't' } },
+      escrita: { current: { title: 'Encuesta del parque del barrio', url: 'https://barrio.example/encuesta' }, news: { text: 'Guardada: «Encuesta del parque del barrio». Sigue abierta porque tiene algo escrito sin enviar.', trouble: true, token: 't' } },
+      falla: { news: { text: 'No se pudo guardar «Qué planetas se ven esta semana». Sigue abierta; inténtalo de nuevo.', trouble: true } },
+      privada: { current: { title: 'Correo inventado', url: 'https://mail.example/' } },
+      'no-se-puede': { current: { title: undefined, url: undefined } },
+    })) {
+      await open('hoy', { ...popup, ...state });
+      if (state.news) await page.locator('.toast').waitFor();
+      await page.waitForTimeout(state.news ? 100 : 0);
+      await shot(`popup-${name}${end}`);
+    }
+    await open('cerrar', { ...popup, current: { title: LONG, url: PAGES[3][1] } });
+    await check(`popup-pestana-larga${end}`);
     await open('hoy', { ...popup, memory: 'limit' });
     await check(`popup-memoria-limite${end}`);
     await open('hoy', { ...popup, night: true });

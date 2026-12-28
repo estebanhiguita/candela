@@ -207,10 +207,16 @@ dialog dd { display: flex; gap: 12px; white-space: nowrap; }
 kbd { font: inherit; font-weight: 700; }
 
 /* Popup */
+/* The tab on screen, above everything else. */
+.now { background: var(--glow); padding: 14px var(--edge) 12px; min-height: 92px; }
+.now h2 { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.popup .now .acts { margin-top: 8px; gap: 4px 20px; }
+.now .jump { padding-block: 6px; }
+.now .word { padding: 6px 0; }
 .popup body { width: 420px; min-height: 560px; }
-.popup header { padding-top: 16px; }
+.popup header { padding-top: 12px; }
 .popup nav { margin-right: auto; }
-.popup .say { padding-top: 22px; }
+.popup .say { padding-top: 16px; }
 .popup h1 { font-size: 32px; margin-bottom: 10px; }
 .popup h1.long { font-size: 25px; }
 .popup h1.longest { font-size: 20px; }

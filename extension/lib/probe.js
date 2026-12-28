@@ -70,9 +70,10 @@ export function inspectFrame() {
 export function combine(results) {
   const answers = (results ?? []).map((entry) => entry.result);
   if (!answers.length || answers.some((a) => !a)) return { state: 'unknown' };
-  if (answers.some((a) => a.draft)) return { state: 'draft' };
   const expected = 1 + answers.reduce((sum, a) => sum + a.frames, 0);
   const page = answers.find((a) => a.page)?.page;
+  // Its text may include what is being written, so that is left out.
+  if (answers.some((a) => a.draft)) return page ? { state: 'draft', page: { ...page, text: '' } } : { state: 'draft' };
   if (answers.length < expected || answers.some((a) => a.opaque) || !page) return { state: 'unknown' };
   return { state: 'clean', page };
 }

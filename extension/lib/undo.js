@@ -61,15 +61,16 @@ export function takeBack(state, record, openIds, stay = new Set()) {
   }
 }
 
-async function reopen({ url, windowId, index }) {
+async function reopen({ url, windowId, index, active = false, pinned = false, groupId = -1 }) {
   if (!isWeb(url)) return false;
   // Its window may have closed with it.
-  const made = await chrome.tabs.create({ url, active: false, windowId, index }).catch(() => null)
+  const made = await chrome.tabs.create({ url, active, pinned, windowId, index }).catch(() => null)
     ?? await chrome.tabs.create({ url, active: false }).catch(() => null);
+  if (made && groupId >= 0) await chrome.tabs.group({ groupId, tabIds: made.id }).catch(() => {});
   return Boolean(made);
 }
 
-/** Returns how many tabs were opened again, or null when it is too late. */
+/** Returns how many tabs were opened again and how many pages stay saved, or null when it is too late. */
 export async function undo(token) {
   const record = await claim(token);
   if (!record) return null;
@@ -83,9 +84,9 @@ export async function undo(token) {
   return exclusive(() => navigator.locks.request('notes', async () => {
     const before = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
     // A page that asked whether to leave it may have closed later, or not at all.
-    // Left to right, so each one lands where it was.
     const stay = new Set((record.tabs ?? []).filter((tab) => before.has(tab.id)).map((tab) => tab.item));
-    const tabs = (record.tabs ?? []).filter((tab) => !before.has(tab.id)).sort((a, b) => a.index - b.index);
+    // The last one closed goes first: each place was noted with the ones before already gone.
+    const tabs = (record.tabs ?? []).filter((tab) => !before.has(tab.id)).reverse();
     let opened = 0;
     for (const tab of tabs) if (await reopen(tab)) opened += 1;
     // What was saved stays saved unless every tab is back.
@@ -97,6 +98,7 @@ export async function undo(token) {
     }
     const openIds = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
     await update((state) => takeBack(state, record, openIds, stay));
-    return opened;
+    // Those are still saved, because their tab may yet close.
+    return { opened, kept: [...stay].filter((id) => !record.items[id]?.before).length };
   }));
 }

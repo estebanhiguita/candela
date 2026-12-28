@@ -1,5 +1,5 @@
 // Turns untrusted page data into short plain text, with rules used without AI.
-import { hostOf } from './url.js';
+import { hostOf, isWeb } from './url.js';
 
 export const KINDS = ['leer', 'hacer', 'consultar'];
 
@@ -10,6 +10,20 @@ export function oneLine(value, limit) {
     .replace(/(?!\u200d)[\p{Cc}\p{Cf}\p{Cs}\p{Co}]/gu, '').trim();
   const chars = Array.from(text);
   return chars.length <= limit ? text : `${chars.slice(0, limit - 1).join('').trimEnd()}…`;
+}
+
+/**
+ * What an unreadable page can still be called. Chrome fills a missing title with
+ * the address, which may carry a token, and writes accented domains in their own way.
+ */
+export function nameOf(tab) {
+  const title = oneLine(tab.title ?? '', 200);
+  const host = hostOf(tab.url);
+  const bare = (name) => name.replace(/^www\./, '');
+  // Chrome shows %20 as a space, so only what comes before the path can tell.
+  const [first] = title.split(/[\s/?#]/);
+  const address = isWeb(title) || (!/\s/.test(title[first.length] ?? '') && bare(hostOf(`http://${first}`)) === bare(host));
+  return title && !address ? title : host;
 }
 
 const DO = /\b(carrito|checkout|cart|comprar|inscr[ií]b\w*|inscripci[oó]n|reg[ií]str\w*|formulario|form|apply|aplicar|postul\w*|convocatoria|pagar|reserv\w*|booking|encuesta|survey|solicitud|matr[ií]cula)\b/i;

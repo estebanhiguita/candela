@@ -4,7 +4,8 @@ A personal Chrome extension for people who leave tabs open "to read later". It
 collects the ones you have not looked at for three days, summarizes them on your
 Mac, closes them when you say so, and proposes up to three each morning. Tasks
 are kept in an Obsidian note. It also notices when the Mac runs short of memory
-and puts forgotten tabs to sleep before it stalls. The interface and the notes are in Spanish.
+and puts forgotten tabs to sleep before it stalls. Any tab can also be saved at once,
+from its right-click menu or from the icon. The interface and the notes are in Spanish.
 
 Each page is a book on a bedside table: its colour is what to do with it (red do,
 blue read, green look up) and its thickness is the reading time.
@@ -19,13 +20,18 @@ blue read, green look up) and its thickness is the reading time.
 |---|---|
 | ![Action on the address of a book](docs/screenshots/ir-cerrar.png) | ![The same in the dark theme](docs/screenshots/ir-cerrar-oscuro.png) |
 
+| The popup, just after saving a tab | Text half written, dark |
+|---|---|
+| ![Popup with the current tab and undo](docs/screenshots/popup-guardada.png) | ![The tab was saved but stays open](docs/screenshots/popup-escrita-oscuro.png) |
+
 | Memoria | The notice, dark |
 |---|---|
 | ![Memory of the Mac](docs/screenshots/memoria.png) | ![Notice when memory runs short](docs/screenshots/memoria-aviso-oscuro.png) |
 
 ## Install
 
-Needs macOS and Chrome 138 or later. There is no build step.
+Needs macOS and Chrome 138 or later. The menu of the tabs needs Chrome 150; before
+that, the same is done from the popup. There is no build step.
 
 1. Download this repository and keep the folder in a permanent place.
 2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load
@@ -51,7 +57,7 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
 
 ## How it behaves
 
-- **Left out:** pinned tabs, tabs playing sound, the visible tab of each window,
+- **Left out of the forgotten ones:** pinned tabs, tabs playing sound, the visible tab of each window,
   incognito, Chrome pages, private sites (editable list) and pages with something
   written in them. If that cannot be determined, the tab is left out too. This
   includes PDFs and pages with a frame that does not answer.
@@ -60,6 +66,20 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   it is asleep; of several copies, the one used last. Without an open tab it shows
   **Abrir la página** instead. The rest of the book does what it always did. When
   you come back, what you visited is no longer on the forgotten lists.
+- **Saving by hand:** right-click a tab, or several selected ones, and choose
+  **Guardar y cerrar** or **Guardar sin cerrar**. The popup offers the same for the
+  current tab. It does not matter how long ago you used it, or whether it is
+  pinned or playing. The icon answers with `✓`, or with `!` when something did not
+  go as asked, and the popup tells it and can undo it for 20 seconds.
+  - A tab with something written, or that could not be checked, is saved but stays
+    open, and it says why. What you were writing is not read into
+    storage; the title of the page is, even if the page changes it as you write.
+  - A private site is not read: only its title and cleaned address are saved, and
+    it stays open, because nobody checked whether you were writing.
+  - Chrome pages, local files and the extension itself cannot be saved.
+  - A page that was already saved keeps its single entry, its day and its place in
+    Hoy. One that was done or archived goes back to pending.
+  - Closing the last tab of a window leaves a new one.
 - **Unloaded tabs:** Chrome unloads idle tabs long before three days. The
   extension checks each tab when you leave it and keeps the answer. Tabs that
   were already unloaded when you installed it must be looked at once.
@@ -67,7 +87,7 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   after checking again that they have not changed.
 - **Postponing:** a page set aside for three days says when it returns. Any saved
   page can also be brought to today from **Guardadas**.
-- **Undo:** closing and every decision can be taken back for 20 seconds. Undoing a
+- **Undo:** a tab returns to its group only if the group still exists. closing and every decision can be taken back for 20 seconds. Undoing a
   close opens the same tabs again. New pages wait that long before they are
   written to the note.
 - **Notes:** `Tareas.md` has one checkbox per page and `Archivo.md` holds the
@@ -115,16 +135,17 @@ Press `?` in the extension to see every shortcut. The main ones: `1` to `4`
 change section, `M` opens the memory, arrows move through a list, space unticks a page, `⌘↵` saves and
 closes the list, `E`, `P` and `S` finish, postpone or archive a page, `H` brings it to today, `Z` undoes
 and `/` searches. The address of a book comes right after it with `Tab`, and
-`Escape` closes its action. Single-letter shortcuts can be turned off in **Ajustes**.
+`Escape` closes its action. In the popup the first `Tab` goes to **Guardar y cerrar**. Single-letter shortcuts can be turned off in **Ajustes**.
 
 ## Permissions
 
 | Permission | Why |
 |---|---|
-| Read and change data on all websites | To see the address, title and last visit of tabs, check for unsaved writing and read the text to summarize. Nothing in the page is changed. Private sites on your list are never read. |
+| Read and change data on all websites | To see the address, title and last visit of tabs, check for unsaved writing and read the text to summarize. Nothing in the page is changed. Private sites on your list are never read, even when you save one by hand. |
 | `scripting` | To run that check inside the page. |
 | `storage` | To keep saved pages and settings in this Chrome profile. |
 | `alarms` | To check every half hour and once each morning, and the memory every few minutes. |
+| `contextMenus` | To add the two actions to the right-click menu of a tab. Chrome shows no warning for it. |
 | `nativeMessaging` | To talk to the optional local program that writes the notes and reads the memory of the Mac. |
 
 It does not ask for history, bookmarks, downloads or notifications.
@@ -140,6 +161,7 @@ It does not ask for history, bookmarks, downloads or notifications.
 - The beginning of each readable page is stored in the Chrome profile while its
   tab is open, because it could not be read once unloaded. It is deleted about a
   day after the tab closes, or when its summary is ready if you had already saved it.
+  A page saved from the menu waits for its summary until the extension is next open.
 - If your vault is in iCloud or another sync service, that service receives the
   notes, with titles, addresses and summaries.
 - To undo a close, the exact addresses of those tabs are kept in memory for about

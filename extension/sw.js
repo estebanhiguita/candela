@@ -4,6 +4,9 @@ import {
 import { act, archiveIgnored, dayOf, openToday, pickDaily, UNDO_TIME } from './lib/items.js';
 import { syncNotes } from './lib/native.js';
 import { closeIdle, findIdle } from './lib/idle.js';
+import {
+  announce, announced, isMenu, makeMenu, pointedAt, saveTabs, takenBack, tell, wanted, wasSeen,
+} from './lib/manual.js';
 import { DISMISSED } from './lib/memory.js';
 import { changeMemory, closeNow, memoryNow, sleepNow, watch } from './lib/optimizer.js';
 import { DEFAULT_SETTINGS, normalizeSite } from './lib/rules.js';
@@ -26,6 +29,15 @@ async function showDashboard(active, view = 'hoy') {
 }
 
 async function refreshBadge() {
+  // After saving by hand there may be no screen of ours to tell it.
+  const news = await announced();
+  if (news) {
+    await chrome.action.setTitle({ title: `Pestañas: ${news.text}` });
+    await chrome.action.setBadgeTextColor({ color: '#ffffff' });
+    await chrome.action.setBadgeBackgroundColor({ color: news.trouble ? '#c92a12' : '#0a6b48' });
+    await chrome.action.setBadgeText({ text: news.trouble ? '!' : '✓' });
+    return;
+  }
   const { notice, report } = await memoryNow();
   const urgent = Boolean(notice || report);
   await chrome.action.setTitle({ title: urgent ? 'Pestañas: la memoria del Mac' : 'Pestañas' });
@@ -105,6 +117,18 @@ async function closed({ outcome, record }) {
   return { ...outcome, undo: token };
 }
 
+/** Save what the owner pointed at. The answer is stored, for the icon and for every window. */
+async function saveNow(tabs, close) {
+  const { summaries } = await chrome.storage.local.get('summaries');
+  const { state } = await memoryNow();
+  // Chrome's model needs a lot of memory.
+  const waitForSummary = summaries === true && !['tight', 'limit'].includes(state);
+  const { results, record } = await saveTabs(wanted(tabs.length ? tabs : [{ id: -1 }]), close, waitForSummary);
+  const { undo: token } = await closed({ outcome: {}, record });
+  await announce({ ...tell(results, close), token });
+  await refreshBadge();
+}
+
 const handlers = {
   scan: () => scan(),
   async opened() {
@@ -138,11 +162,17 @@ const handlers = {
   quiet: ({ what }) => changeMemory((memory) => (what === 'report'
     ? { ...memory, report: null } : { ...memory, notice: 0, quietUntil: Date.now() + DISMISSED })),
   chromeMemory: () => chrome.tabs.create({ url: 'chrome://settings/performance' }).then(() => {}),
-  undoable: () => undoable(),
+  async undoable() {
+    const [left, news] = [await undoable(), await announced()];
+    return { undo: left, news };
+  },
+  seen: ({ at }) => wasSeen(at),
+  save: ({ tab, close }) => saveNow([tab], close === true),
   async undo({ token }) {
-    const opened = await undo(token);
+    const back = await undo(token);
+    await takenBack(token);
     syncNotes().then(refreshBadge);
-    return { done: opened !== null, opened };
+    return { done: back !== null, ...back };
   },
   async act({ id, action }) {
     const result = await update((state) => {
@@ -190,6 +220,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   return true;
 });
 
+chrome.contextMenus.onClicked.addListener(async ({ menuItemId }, tab) => {
+  if (isMenu(menuItemId)) await saveNow(await pointedAt(tab), menuItemId === 'save-close');
+});
 chrome.tabs.onActivated.addListener(onActivated);
 chrome.tabs.onRemoved.addListener((id) => navigator.locks.request('seen', async () => {
   const seen = await getSeen();
@@ -204,6 +237,7 @@ chrome.alarms.onAlarm.addListener(async ({ name }) => {
 });
 chrome.runtime.onStartup.addListener(() => tick().then(() => checkMemory()));
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  await makeMenu().catch(() => {});
   if (reason === 'install') await showDashboard(true);
   await tick();
   await checkMemory();

@@ -1,5 +1,6 @@
 // Life of a saved page. Pure functions over the stored state.
 import { DAY, DEFAULT_SETTINGS } from './rules.js';
+import { hostOf } from './url.js';
 
 export const ARCHIVE_AFTER = 30 * DAY;
 const SNOOZE_DAYS = 3;
@@ -48,13 +49,16 @@ export function returnsOn(item, now, morningHour) {
 
 export const isPending = (item) => !item.done && !item.archived;
 
+/** The item of a page. Several may share a cleaned address: the title tells them apart. */
+export function findSaved(state, { key, title }) {
+  return Object.values(state.items)
+    .filter((i) => i.keys.includes(key) && !i.gone)
+    .sort((a, b) => (b.title === title) - (a.title === title) || b.touchedAt - a.touchedAt)[0];
+}
+
 /** Add a page, or bring back the item that already holds the same address. */
-export function saveCandidate(state, candidate, now, waitForSummary) {
+export function saveCandidate(state, candidate, now, waitForSummary, known = findSaved(state, candidate)) {
   const waiting = waitForSummary && candidate.ai === 'pending';
-  const [known] = Object.values(state.items)
-    .filter((i) => i.keys.includes(candidate.key) && !i.gone)
-    // Several pages may share a cleaned address: the title tells them apart.
-    .sort((a, b) => (b.title === candidate.title) - (a.title === candidate.title) || b.touchedAt - a.touchedAt);
   const before = known ? snapshot(known) : null;
   const item = known ?? {
     // The exact address, and the cleaned one it will have when opened again.
@@ -68,6 +72,48 @@ export function saveCandidate(state, candidate, now, waitForSummary) {
   item.holdUntil = now + 60_000;
   state.items[item.id] = item;
   return { item, change: { before, after: snapshot(item) } };
+}
+
+/**
+ * The item of the page on screen, or null. Different pages may share an address
+ * once cleaned, and the access code of one may be renewed: then the title decides.
+ */
+export function findExact(state, { key, cleanKey, title }) {
+  // Without the count of unread messages. One saved before it loaded has no title yet.
+  const plain = (text) => text.replace(/^\(\d+\+?\)\s*/, '');
+  const alike = (i) => plain(i.title) === plain(title) || i.title === hostOf(i.url);
+  const items = Object.values(state.items).filter((i) => !i.gone).sort((a, b) => b.touchedAt - a.touchedAt);
+  return items.find((i) => i.keys[0] === key && alike(i))
+    ?? items.find((i) => alike(i) && (i.keys.includes(key) || i.keys.includes(cleanKey)))
+    ?? items.find((i) => i.keys[0] === key) ?? null;
+}
+
+/**
+ * Save a page because the owner pointed at it. One that was already waiting keeps
+ * its day and its place in Hoy; one that was finished or archived comes back.
+ */
+export function saveByHand(state, candidate, now, waitForSummary) {
+  const old = findExact(state, candidate);
+  const was = old && { ...old };
+  const { item, change } = saveCandidate(state, candidate, now, waitForSummary, old);
+  if (!was) return { item, change, known: '' };
+  if (isPending(was)) Object.assign(item, { shownAt: was.shownAt, snoozeUntil: was.snoozeUntil });
+  const extra = {};
+  // Saved before without being able to read it.
+  if (was.noSummary && was.ai !== 'pending' && (candidate.text || candidate.summary)) {
+    const waiting = waitForSummary && candidate.ai === 'pending';
+    const fresh = {
+      title: was.title === hostOf(was.url) ? candidate.title : was.title,
+      summary: candidate.summary || was.summary, noSummary: candidate.noSummary, kind: candidate.kind, task: candidate.task,
+      minutes: candidate.minutes, words: candidate.words, ai: waiting ? 'pending' : 'settled', text: waiting ? candidate.text : '',
+    };
+    for (const name of Object.keys(fresh)) extra[name] = was[name];
+    Object.assign(item, fresh);
+    Object.assign(change.before, extra);
+  }
+  change.after = snapshot(item);
+  for (const name of Object.keys(extra)) change.after[name] = item[name];
+  return { item, change, known: isPending(was) ? 'same' : 'back' };
 }
 
 /** What a decision can change, to be able to take it back. */
