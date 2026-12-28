@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { worked as workedToday } from '../extension/lib/candela.js';
 import { isPending, morning, openToday, week } from '../extension/lib/items.js';
 import { Address } from './address.jsx';
-import { Button, calm, effort, inWords, Lamp, plural, postponed, shape, useKeys, useSlide, waited } from './kit.jsx';
+import { Candela, Sill } from './candela.jsx';
+import { Button, calm, effort, inWords, plural, postponed, shape, useKeys, useSlide, waited } from './kit.jsx';
 
 /** Where the solved book goes: done and archived to the left, postponed to the right. */
 const AWAY = { done: '-115%', release: '-115%', snooze: '75%' };
@@ -9,7 +11,7 @@ const AWAY = { done: '-115%', release: '-115%', snooze: '75%' };
 const size = (title) => (title.length > 110 ? 'longest' : title.length > 60 ? 'long' : '');
 
 /** The pages of the day. The book on top is the one being decided. */
-function Pile({ items: current, act, settings, popup, notice, children }) {
+function Pile({ items: current, act, settings, popup, notice, wish, granted, children }) {
   const { shortcuts } = settings;
   const [order, setOrder] = useState(() => current.map((item) => item.id));
   // What is on screen while a book leaves, even if the state already moved on.
@@ -47,6 +49,14 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
   };
   const turn = (step, focus) => items.length > 1 && onTop(step > 0 ? [...items.slice(1), item] : [items.at(-1), ...items.slice(0, -1)], focus);
 
+  // Candela was told to put one on top.
+  useEffect(() => {
+    if (wish?.run !== 'front') return;
+    const wanted = items.find((entry) => entry.id === wish.arg);
+    if (wanted) onTop([wanted, ...items.filter((other) => other !== wanted)]);
+    granted();
+  }, [wish]);
+
   useLayoutEffect(() => {
     if (!refocus.current || leaving) return;
     (refocus.current === 'say' ? say.current.querySelector('.go') : stack.current.querySelector('.face')).focus({ preventScroll: true });
@@ -65,7 +75,7 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
     const el = document.activeElement;
     // Nor on the address of a book further down.
     if (el.closest('.stack li:not(:first-child)')) return;
-    if (el === document.body || el.matches('main') || el.closest('.say, .stack')) action();
+    if (el === document.body || el.matches('main') || el.closest('.say, .stack, .candela')) action();
   };
   const done = () => decide('done', 'Marcada como hecha.');
   const later = () => decide('snooze', postponed(settings));
@@ -119,7 +129,7 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
             </li>
           ))}
         </ul>
-        <Lamp />
+        <Candela popup={popup} />
       </div>
       {children}
     </>
@@ -149,12 +159,10 @@ function tomorrow(state, now, worked) {
   return `${day} a ${morningHour === 1 ? 'la' : 'las'} ${morningHour} hay ${amount} sobre la mesa.`;
 }
 
-function Night({ state, go, notice, children }) {
+function Night({ state, go, popup, notice, children }) {
   const now = Date.now();
-  const since = morning(now, state.settings.morningHour);
-  const all = Object.values(state.items);
-  const worked = all.some((item) => (item.done && item.doneAt >= since) || (item.archived && item.reason === 'released' && item.touchedAt >= since));
-  const saved = all.some(isPending);
+  const worked = workedToday(state, now);
+  const saved = Object.values(state.items).some(isPending);
   return (
     <>
       <div class="say">
@@ -166,13 +174,13 @@ function Night({ state, go, notice, children }) {
         </div>
         {notice}
       </div>
-      <div class="scene"><Lamp /></div>
+      <div class="scene"><Candela popup={popup} /></div>
       {children}
     </>
   );
 }
 
-export function Today({ state, act, go, shortcuts, popup, notice }) {
+export function Today({ state, act, go, shortcuts, popup, notice, wish, granted }) {
   const items = openToday(state, Date.now());
   const waiting = state.candidates.length;
   const [announce, setAnnounce] = useState('');
@@ -192,8 +200,9 @@ export function Today({ state, act, go, shortcuts, popup, notice }) {
     <div class="today">
       <p class="sr" role="status">{announce}</p>
       {count
-        ? <Pile items={items} act={act} settings={state.settings} popup={popup} notice={notice}>{table}</Pile>
-        : <Night state={state} go={go} notice={notice}>{table}</Night>}
+        ? <Pile items={items} act={act} settings={state.settings} popup={popup} notice={notice} wish={wish} granted={granted}>{table}</Pile>
+        : <Night state={state} go={go} popup={popup} notice={notice}>{table}</Night>}
+      {popup && <Sill />}
     </div>
   );
 }

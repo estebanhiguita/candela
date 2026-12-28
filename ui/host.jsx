@@ -17,17 +17,6 @@ const PROBLEM = {
   io_error: ['El Mac no pudo leer o escribir la nota.', 'Comprueba que haya espacio libre y que la carpeta se abra en Obsidian; se intentará de nuevo.'],
 };
 const OTHER = ['El programa local no respondió bien.', `${INSTALL}, para instalarlo de nuevo.`];
-/** These pass without help, so they only matter while something waits. */
-const PASSING = ['timeout', 'icloud_pending', 'busy'];
-
-/** Whether the owner should know. Not using Obsidian at all is fine. */
-export function hostFails(state) {
-  const { ok, error } = state.host;
-  if (ok || error === 'not_checked') return false;
-  if (error === 'not_installed') return Object.values(state.items).some((item) => item.base);
-  return !PASSING.includes(error) || waitingForNote(state) > 0;
-}
-
 /** A band of lamplight across the screen, or plain text inside Ajustes. */
 export function HostProblem({ state, sync, band }) {
   const [what, step] = PROBLEM[state.host.error] ?? OTHER;

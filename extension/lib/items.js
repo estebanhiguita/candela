@@ -213,6 +213,17 @@ export function waitingForNote(state) {
   return Object.values(state.items).filter((i) => !i.gone && !same(i.base, flags(i))).length;
 }
 
+/** These pass without help, so they only matter while something waits. */
+const PASSING = ['timeout', 'icloud_pending', 'busy'];
+
+/** Whether the owner should know. Not using Obsidian at all is fine. */
+export function hostFails(state) {
+  const { ok, error } = state.host;
+  if (ok || error === 'not_checked') return false;
+  if (error === 'not_installed') return Object.values(state.items).some((item) => item.base);
+  return !PASSING.includes(error) || waitingForNote(state) > 0;
+}
+
 export function toMessage(item) {
   return {
     id: item.id, lookup: Boolean(item.gone), want: item.gone ? item.base : flags(item), base: item.base, title: item.title, url: item.url,

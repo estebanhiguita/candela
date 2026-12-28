@@ -3,6 +3,11 @@ import { hostOf, isWeb } from './url.js';
 
 export const KINDS = ['leer', 'hacer', 'consultar'];
 
+export const plural = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
+const WORDS = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece',
+  'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte'];
+export const inWords = (n) => WORDS[n] ?? n.toLocaleString('es');
+
 /** One line of visible text without control or direction-changing characters. */
 export function oneLine(value, limit) {
   if (typeof value !== 'string') return '';

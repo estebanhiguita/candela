@@ -1,8 +1,10 @@
 // How the memory of the Mac is doing, and the tabs that could sleep.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { suggested, tabsIn } from '../extension/lib/candela.js';
 import { gained } from '../extension/lib/memory.js';
 import { Address } from './address.jsx';
-import { ago, Button, inWords, Lamp, moveRow, plural, shape, useKeepFocus, useReturn } from './kit.jsx';
+import { Candela, Her, Sill } from './candela.jsx';
+import { ago, Button, inWords, moveRow, plural, shape, SIDE, useKeepFocus, useMedia, useReturn } from './kit.jsx';
 
 const STATE = { calm: 'Tu Mac va tranquilo', tight: 'Tu Mac va justo de memoria', limit: 'Tu Mac está al límite de memoria' };
 const INSTALL = 'Abre native/install.command, en la carpeta de Pestañas';
@@ -12,14 +14,11 @@ const PROBLEM = {
   old_program: ['El programa local es de una versión anterior', `Todavía no sabe leer la memoria del Mac. ${INSTALL}, y se actualiza solo.`],
 };
 const OTHER = ['No se pudo leer la memoria', 'El programa local no respondió bien. Se intentará de nuevo.'];
-/** How many pages the notice proposes, the least recently used first. */
-const SUGGESTED = 10;
 const WHY = { unknown: 'sin comprobar', used: 'puede estar en uso' };
 
 const AMOUNT = new Intl.NumberFormat('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const whole = (bytes) => `${(Math.round(bytes / 2 ** 30 * 10) / 10).toLocaleString('es')} GB`;
 const gb = (bytes) => `${AMOUNT.format(bytes / 2 ** 30)} GB`;
-const tabsIn = (list) => list.reduce((sum, page) => sum + page.tabIds.length, 0);
 const wanted = (list) => list.flatMap(({ key, tabIds, why }) => tabIds.map((id) => ({ id, key, asked: Boolean(why) })));
 
 /** What was measured, without claiming more than that. */
@@ -45,8 +44,8 @@ export function MemoryLine({ memory }) {
   return <p>{memory.error ? `${what}. ${how}` : 'Leyendo la memoria…'}</p>;
 }
 
-/** The two ways to free memory, shared by the notice and the page. */
-function useFree({ ask, say, closed, summaries }) {
+/** The two ways to free memory, shared by the notice, the page and Candela. */
+export function useFree({ ask, say, closed, summaries }) {
   const [work, setWork] = useState('');
   const during = (name, action) => async () => {
     if (work) return;
@@ -62,7 +61,7 @@ function useFree({ ask, say, closed, summaries }) {
       const { count, left, before, after } = reply.value;
       say(count
         ? `${plural(count, 'pestaña duerme', 'pestañas duermen')}. ${left ? `${plural(left, 'se quedó despierta', 'se quedaron despiertas')} porque cambió algo. ` : ''}${measured(before, after)}`
-        : 'Ninguna se durmió: están en uso o tienen algo escrito.', null, 12_000);
+        : 'Ninguna se durmió: están en uso o tienen algo escrito.', null, 12_000, count ? 'glad' : 'worry');
     }),
     close: (list) => during('close', async () => {
       await closed(await ask({ type: 'closeIdle', waitForSummary: summaries, approved: list.map(({ key, tabIds }) => ({ key, tabIds })) }));
@@ -88,12 +87,19 @@ function useIdle(ask, when, slept) {
   return [found, load];
 }
 
+/** Finds what Candela can offer when she is the one who tells that the Mac runs short. */
+export function IdleWatch({ memory, ask, onIdle }) {
+  const [found] = useIdle(ask, memory.notice, memory.report?.at);
+  useEffect(() => { onIdle(found); }, [found]);
+  return null;
+}
+
 /** Lamplight across every screen, while the Mac is short of memory. */
 export function MemoryNotice({ memory, ask, say, closed, summaries, go }) {
   const [found] = useIdle(ask, memory.notice, memory.report?.at);
   const { work, sleep, close } = useFree({ ask, say, closed, summaries });
   if (!found) return null;
-  const list = found.pages.filter((page) => !page.why).slice(0, SUGGESTED);
+  const list = suggested(found);
   const closable = list.filter((page) => page.closable);
   return (
     <section class="problem band" aria-label="Memoria del Mac">
@@ -127,11 +133,18 @@ export function SleepReport({ memory, ask }) {
   );
 }
 
-export function Memory({ memory, ask, say, closed, summaries, popup }) {
+export function Memory({ memory, ask, say, closed, summaries, popup, onIdle }) {
   const [found, reload] = useIdle(ask, memory.result?.at, memory.report?.at);
   const { work, sleep, close } = useFree({ ask, say, closed, summaries });
+  const her = useContext(Her);
+  const side = useMedia(SIDE) && !popup;
   // Those that could not be checked start out, and only join if the owner says so.
   const [marks, setMarks] = useState({});
+  // What was unticked here is not offered by Candela either.
+  useEffect(() => {
+    const pages = found?.pages.filter((page) => marks[page.key] !== false);
+    onIdle(found && { ...found, pages, left: found.pages.length - pages.length });
+  }, [found, marks]);
   const root = useRef();
   const keepFocus = useKeepFocus(root);
   const now = memory.readings.at(-1);
@@ -164,7 +177,7 @@ export function Memory({ memory, ask, say, closed, summaries, popup }) {
       {!popup && <p class="small">El de Chrome duerme pestañas por su cuenta cuando pasan inactivas. Se complementan: conviene tener los dos.</p>}
     </div>
   );
-  if (!pages.length) return <div class="review">{words}<div class="scene"><Lamp /></div><div class="table" /></div>;
+  if (!pages.length) return <div class="review">{words}<div class="scene"><Candela popup={popup} /></div><div class="table" />{popup && <Sill />}</div>;
   return (
     <div class="review">
       {words}
@@ -191,9 +204,10 @@ export function Memory({ memory, ask, say, closed, summaries, popup }) {
         <div class="foot-act">
           <Button primary onPress={sleep(chosen)} disabled={Boolean(work) || !chosen.length}>{work === 'sleep' ? 'Durmiendo…' : 'Liberar memoria ahora'}</Button>
           {closable.length > 0 && <Button onPress={close(closable)} disabled={Boolean(work)}>{work === 'close' ? 'Guardando y cerrando…' : `Guardar y cerrar ${tabsIn(closable)}`}</Button>}
-          {memory.notice > 0 && <Button quiet onPress={() => ask({ type: 'quiet' })}>Ahora no</Button>}
+          {memory.notice > 0 && !her?.said?.alarm && <Button quiet onPress={() => ask({ type: 'quiet' })}>Ahora no</Button>}
         </div>
         <p>{chosen.length ? `${tabsIn(chosen) === 1 ? 'Duerme una: sigue en su sitio y se recarga al abrirla.' : `Duermen ${inWords(tabsIn(chosen))}: siguen en su sitio y se recargan al abrirlas.`}` : 'No has elegido ninguna.'}</p>
+        <Candela place={side ? 'side' : 'sill'} />
       </div>
     </div>
   );

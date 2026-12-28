@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { isPending, openToday, returnsOn } from '../extension/lib/items.js';
 import { hostOf } from '../extension/lib/url.js';
 import { Address } from './address.jsx';
+import { Sill } from './candela.jsx';
 import { Button, Choice, effort, KIND, longDate, moveRow, plural, postponed, shape, shortDate, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
 
 const REASON = {
@@ -178,6 +179,7 @@ export function Saved({ state, act, shortcuts }) {
           </aside>
         )}
       </div>
+      <Sill solid />
     </div>
   );
 }

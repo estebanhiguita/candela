@@ -13,13 +13,22 @@ function findChromium() {
   return path.join(cache, build, 'chrome-mac-arm64', app);
 }
 
-export function launch(profile, extension, args = []) {
-  return chromium.launchPersistentContext(profile, {
+/**
+ * Candela is off unless asked for: the notices of the screen are the ones that must
+ * tell everything, and most suites read those.
+ */
+export async function launch(profile, extension, args = [], { candela = false, init } = {}) {
+  const context = await chromium.launchPersistentContext(profile, {
     executablePath: findChromium(),
     headless: false,
     viewport: { width: 1000, height: 860 },
     args: ['--headless=new', `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...args],
   });
+  // At once: the page that opens when installed must already have it.
+  if (init) await context.addInitScript(init);
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  await worker.evaluate((shown) => chrome.storage.local.set({ candela: { shown } }), candela);
+  return context;
 }
 
 export async function until(check, what) {
@@ -37,7 +46,7 @@ export async function until(check, what) {
  */
 export async function openPopup(context, worker) {
   const cdp = await context.newCDPSession(context.pages()[0]);
-  const find = async () => (await cdp.send('Target.getTargets')).targetInfos.find((t) => t.url.endsWith('?popup'));
+  const find = async () => (await cdp.send('Target.getTargets')).targetInfos.find((t) => t.url.includes('?popup'));
   await worker.evaluate(() => chrome.action.openPopup());
   let target;
   await until(async () => { target = await find(); return target; }, 'popup');
@@ -68,7 +77,7 @@ export async function openPopup(context, worker) {
       if (await find()) await Promise.race([send('Input.dispatchKeyEvent', { type: 'keyUp', ...event }), new Promise((r) => { setTimeout(r, 300); })]);
     },
     async click(name) {
-      const at = await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((el) => el.textContent.trim() === ${JSON.stringify(name)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+      const at = await evaluate(`(() => { const b = [...document.querySelectorAll('button, nav a')].find((el) => el.textContent.trim() === ${JSON.stringify(name)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await Promise.race([send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 }), new Promise((r) => { setTimeout(r, 300); })]);
     },
     gone: () => until(async () => !(await find()), 'popup closed'),

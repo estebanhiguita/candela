@@ -206,6 +206,78 @@ dialog dl div { display: flex; justify-content: space-between; gap: 16px; paddin
 dialog dd { display: flex; gap: 12px; white-space: nowrap; }
 kbd { font: inherit; font-weight: 700; }
 
+/* Candela, the lamp. Her light holds what she says. */
+.her { --post: var(--field); }
+.her .post { fill: var(--post); }
+.her .glow { transform-origin: 85px 86px; transition: transform .5s cubic-bezier(.3, 1.4, .5, 1); }
+.head { transform-origin: 85px 112px; transition: transform .35s ease-out; }
+.pupil { transition: transform .14s ease-out; }
+.her .dark { fill: #3d0a1c; }
+.line { fill: none; stroke: #3d0a1c; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.open, .shut, .merry, .smile, .laugh, .gasp, .brow { display: none; }
+.her:is([data-mood=calm], [data-mood=worry]) .open, [data-mood=glad] .merry, [data-mood=off] .shut,
+[data-mood=calm] .smile, [data-mood=glad] .laugh, [data-mood=worry] :is(.gasp, .brow), .blink:is([data-mood=calm], [data-mood=worry]) .shut { display: block; }
+.her.blink .open { display: none; }
+[data-candela=asleep] .her .glow { transform: scale(0); }
+[data-candela=asleep] .her .shade { fill: light-dark(#d98a9d, #7a3a50); }
+[data-candela=asleep].night .her .shade { fill: var(--lamp); }
+[data-candela=awake].night { --glow: #2c4470; --lamp: #ffd23f; }
+.night .her { --post: var(--table); }
+.string[data-pulled] { animation: pull .45s; }
+@keyframes pull { 40% { transform: translateY(12px); } }
+
+.candela { --tall: 244px; }
+.candela.scene { display: contents; }
+.candela .who { position: relative; flex: none; height: var(--tall); width: calc(var(--tall) * .697); --focus: var(--ink); }
+.candela .lamp { height: 100%; margin: 0; }
+.who button { position: absolute; padding: 0; border-radius: 14px; }
+.who .touch { inset: 10px 8% 54%; }
+.who .cord { left: calc(69% - 22px); width: 44px; top: 47%; height: 26%; }
+.light {
+  position: absolute; z-index: 3; right: calc(var(--edge) - 12px); bottom: calc(var(--tall) - 8px); width: 298px; padding: 18px 24px 14px; border-radius: 30px;
+  background: var(--glow); color: var(--ink); --focus: var(--ink); transform-origin: 70% 100%; animation: shine .32s cubic-bezier(.3, 1.3, .5, 1); overflow-wrap: anywhere; text-wrap: balance;
+}
+@keyframes shine { from { transform: scale(.6); opacity: 0; } }
+.replies { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 4px; }
+.questions { display: grid; justify-items: start; margin-top: 4px; }
+.light .word { padding: 8px 0; white-space: normal; }
+.candela.side { position: absolute; right: var(--edge); bottom: 100%; }
+.side .light { right: -12px; }
+/* The pile makes room for her instead of going down. */
+.review:has(.side) .books { padding-right: calc(var(--edge) + 310px); }
+.review:has(.side) .say > :is(p, .notice) { max-width: min(56ch, 100% - 310px); }
+.review:has(.side) .say > .tools { max-width: calc(100% - 310px); gap: 0 18px; }
+.review:has(.side) h1 { font-size: min(clamp(34px, 5.6vw, 56px), calc((100vw - 2 * var(--edge) - 310px) / 14.1)); max-width: calc(100% - 310px); }
+@media (min-width: 860px) { [data-candela]:not(.popup) .today .say :is(h1, p, .acts) { max-width: min(56ch, 100% - 320px); } [data-candela]:not(.popup) .today h1 { max-width: min(14em, 100% - 320px); } }
+@media (max-height: 720px) { .candela { --tall: 190px; } }
+
+/* Where there is no room for a whole lamp she peeks over the edge of the table. */
+.foot:has(.sill) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 16px; }
+.candela.sill { display: contents; }
+.sill .who { grid-column: 2; grid-row: 2 / span 2; align-self: end; width: 67px; height: 72px; margin-bottom: -18px; --focus: #ffd23f; }
+.sill .who:has(.cord) { width: 111px; }
+.sill .her { --post: #b5566f; height: 72px; }
+.sill .touch { inset: 0 auto 0 0; width: 67px; }
+.sill .cord { left: 67px; top: 0; height: 72px; }
+.sill .light { position: static; grid-column: 1 / -1; grid-row: 1; width: auto; max-width: 62ch; padding: 0 0 8px; background: none; color: inherit; --focus: #ffd23f; animation: none; }
+.sill .light .word { padding-block: 6px; }
+.foot:has(.sill) > :is(.foot-act, p, .caption) { grid-column: 1; }
+.foot.lone { min-height: 0; padding-block: 18px; }
+.lone .light { grid-column: 1; grid-row: 2; padding: 0; }
+@media (min-width: 760px) { .lone .light { justify-self: end; } }
+.lone.clear { background: none; padding-block: 0; height: 72px; margin-top: -72px; pointer-events: none; }
+.clear .who { margin: 0; pointer-events: auto; --focus: var(--ink); }
+.clear .her { --post: var(--field); }
+.clear.full { background: var(--table); --focus: #ffd23f; }
+.clear.full .her { --post: #b5566f; }
+@media (max-width: 559px) { .foot:has(.sill .light) > p { display: none; } }
+@media (min-width: 960px) {
+  html:not(.popup) .foot:has(.sill):not(.lone) { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 32px; }
+  html:not(.popup) .foot:not(.lone) .sill :is(.light) { grid-column: 2; grid-row: 1; justify-self: end; padding: 0; }
+  html:not(.popup) .foot:has(.sill):not(.lone) > :is(p, .caption) { grid-column: 1 / 3; }
+  html:not(.popup) .foot:not(.lone) .who { grid-column: 3; grid-row: 1 / span 2; }
+}
+
 /* Popup */
 /* The tab on screen, above everything else. */
 .now { background: var(--glow); padding: 14px var(--edge) 12px; min-height: 92px; }
@@ -234,7 +306,22 @@ kbd { font: inherit; font-weight: 700; }
 .popup .choice { gap: 0 16px; }
 .popup .band { margin-top: 14px; }
 
+[data-candela].popup .scene { padding-top: 14px; padding-right: calc(var(--edge) + 72px); }
+[data-candela].popup .foot { padding-block: 10px; }
+[data-candela].popup .foot.clear { padding-block: 0; }
+.popup .sill .her { height: 72px; }
+.popup .sill .who { margin-bottom: -10px; }
+.popup .clear .who { margin: 0; }
+.popup .light { font-size: 15px; }
+[data-candela=awake].popup .foot-act { flex-wrap: wrap; gap: 0 16px; }
+[data-candela].popup .foot:has(.light) > p, [data-candela].popup .table:empty, [data-candela].popup .foot:has(.light) .foot-act > p { display: none; }
+
+@media (max-width: 859px) {
+  html:not(.popup) .scene:has(.light) { flex-wrap: wrap; padding-top: 20px; }
+  .candela.scene .light { position: static; order: -1; flex: none; width: min(100%, 440px); margin-left: calc(100% - min(100%, 440px)); }
+}
 @media (max-width: 620px) {
+  .candela { --tall: 176px; }
   .lamp { height: 176px; margin-right: -6px; }
   .scene { padding-top: 34px; gap: 16px; }
   /* The title goes first and the address below it. */

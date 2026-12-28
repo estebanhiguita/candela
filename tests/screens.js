@@ -1,6 +1,9 @@
 // Takes the pictures in docs/screenshots with invented pages, checks that every
 // screen fits and has enough contrast, and measures how fast it opens.
 //   npm run screens
+// Parts of it can run at once: --light or --dark, with --width=1280, --width=760,
+// --width=360 or --popup, and --rest for the measurements. --without leaves Candela
+// out and keeps no pictures in docs, and --all=folder keeps every one there.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -92,6 +95,22 @@ function audit() {
     return layers.reverse().reduce((under, color) => rgb(color, under), [255, 255, 255]);
   };
   const problems = [];
+  // What Candela stands on or lights is never something to read or to press.
+  const boxes = [...document.querySelectorAll('.candela .touch, .candela .cord, .candela:not(.sill) .light')].map((el) => [el, el.getBoundingClientRect()]);
+  const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  for (const [el, box] of boxes) {
+    // On the table, which things go under as they scroll, she covers nothing by herself.
+    const table = el.closest('.sill') && !el.closest('.clear:not(.full)');
+    for (const [other, there] of boxes) if (el !== other && meet(box, there)) problems.push(`${el.className} over ${other.className}`);
+    if (el.matches('button') && Math.min(box.width, box.height) < 44) problems.push(`small: ${el.className} ${box.width}x${box.height}`);
+    for (const other of document.querySelectorAll('header a, header button, .say :is(h1, p, button, summary, input), .stack .book, .chosen *, .table :is(p, button)')) {
+      if ((table && !el.closest('.foot').contains(other)) || other.closest('.candela, .sr') || !other.checkVisibility()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(other);
+      const there = other.matches('.book, input') ? other.getBoundingClientRect() : range.getBoundingClientRect();
+      if (meet(box, there)) problems.push(`Candela's ${el.className} over ${other.textContent.trim().slice(0, 30)}`);
+    }
+  }
   for (const el of document.querySelectorAll('body *')) {
     const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
     if (!text || !el.checkVisibility({ visibilityProperty: true }) || el.closest('.sr, :disabled, [aria-disabled], [aria-hidden=true]')) continue;
@@ -154,7 +173,9 @@ function fakeMemory({ pages, now, kind }) {
   return chrome.storage.session.set({ memory, idle: { pages: idle, drafts: 2 } });
 }
 
-const context = await launch(path.join(temp, 'profile'), path.join(root, 'extension'));
+const has = (flag) => process.argv.includes(flag);
+const without = has('--without');
+const context = await launch(path.join(temp, 'profile'), path.join(root, 'extension'), [], { candela: !without });
 try {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const base = `chrome-extension://${new URL(worker.url()).host}/ui/dashboard.html`;
@@ -187,19 +208,23 @@ try {
     const tabId = await worker.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['TAB'] }))[0].tabId);
     await worker.evaluate(seed, { pages: options.pages ?? PAGES, day: DAY, tabId, options: { ...options, pages: null } });
     await page.goto('about:blank');
-    await worker.evaluate(async ({ current, news }) => {
+    await worker.evaluate(async ({ current, news, candela }) => {
       await chrome.storage.session.remove(['undo', 'saved']);
       const record = { token: 't', at: Date.now(), items: {}, tabs: [], kept: [] };
       if (news) await chrome.storage.session.set({ saved: { at: Date.now(), seen: false, last: news.text, ...news }, ...(news.token && { undo: record }) });
       await chrome.storage.session.set({ current });
-    }, { news: options.news, current: { id: 1, url: 'https://cielo.example/planetas', title: 'Qué planetas se ven esta semana', ...options.current } });
+      await chrome.storage.local.set({ candela });
+    }, {
+      candela: { shown: !without, asleep: false, met: true, offered: true, told: { day: '', keys: [] }, ...options.candela }, news: options.news, current: { id: 1, url: 'https://cielo.example/planetas', title: 'Qué planetas se ven esta semana', ...options.current } });
     await worker.evaluate(fakeMemory, { pages: options.empty ? [] : options.pages ?? PAGES, now: Date.now(), kind: options.memory ?? 'calm' });
     await page.goto(`${base}${popup ? '?popup' : ''}${view ? `#${view}` : ''}`);
     await page.waitForSelector('main');
     // Opening asks the local program, which is not there; put back the invented answer.
     await until(() => worker.evaluate(async () => (await chrome.storage.local.get('state')).state.host.error === 'not_installed'), 'check');
     await worker.evaluate(seed, { pages: options.pages ?? PAGES, day: DAY, tabId, options: { ...options, pages: null } });
-    await page.waitForTimeout(150);
+    // What she remarked on before that does not count.
+    if (!options.told) await worker.evaluate(async () => chrome.storage.local.set({ candela: { ...(await chrome.storage.local.get('candela')).candela, told: { day: '', keys: [] } } }));
+    await page.waitForTimeout(options.wait ?? 200);
   };
   /** Checks what is on screen. `--all=folder` also keeps a picture of everything, to look at. */
   const check = async (name) => {
@@ -208,12 +233,13 @@ try {
   };
   const shot = async (name) => {
     await check(name);
-    await page.screenshot({ path: path.join(shots, `${name}.png`) });
+    if (!without) await page.screenshot({ path: path.join(shots, `${name}.png`) });
   };
   // `--popup` only takes those of the popup.
-  const SIZES = process.argv.includes('--popup') ? [] : [[1280, 860], [760, 900], [360, 740]];
+  const only = Number(process.argv.find((arg) => arg.startsWith('--width='))?.slice(8));
+  const SIZES = has('--popup') || has('--rest') ? [] : [[1280, 860], [760, 900], [360, 740]].filter(([width]) => !only || width === only);
 
-  const themes = process.argv.includes('--light') ? [false] : process.argv.includes('--dark') ? [true] : [false, true];
+  const themes = has('--rest') ? [] : has('--light') ? [false] : has('--dark') ? [true] : [false, true];
   for (const dark of themes) {
     const end = dark ? '-oscuro' : '';
     for (const [width, height] of SIZES) {
@@ -247,7 +273,7 @@ try {
       await open('hoy', { ...size, memory: 'limit' });
       await keep(`memoria-limite${at}`);
       await open('memoria', { ...size, memory: 'tight' });
-      await check(`memoria-justo${at}`);
+      await keep(`memoria-justo${at}`);
       await open('memoria', { ...size, memory: 'old_program' });
       await check(`memoria-programa${at}`);
       await open('memoria', { ...size, empty: true });
@@ -291,13 +317,24 @@ try {
       if (width === 1280) {
         await page.locator('[data-row]').nth(2).focus();
         await page.keyboard.press('e');
-        await page.locator('.toast').waitFor();
+        await page.getByRole('button', { name: 'Deshacer' }).waitFor();
         await page.waitForTimeout(100);
         await check(`deshacer${end}`);
         await page.keyboard.press('?');
         await check(`atajos${end}`);
       }
     }
+    const asked = async (name, options, take) => {
+      await open('cerrar', options);
+      await page.locator('.touch').click();
+      await page.getByText('¿Qué quieres saber?').first().waitFor();
+      await take(`${name}preguntas${end}`);
+      await open('hoy', { ...options, candela: { asleep: true } });
+      await take(`${name}dormida${end}`);
+      await open('hoy', { ...options, candela: { met: false } });
+      await take(`${name}saludo${end}`);
+    };
+    for (const [width, height] of without ? [] : SIZES) await asked(`candela-${width}-`, { dark, width, height }, width === 1280 ? shot : check);
     for (const [width, height] of SIZES) {
       await open('hoy', { dark, width, height, today: 1 });
       await page.locator('.stack .face').focus();
@@ -308,6 +345,7 @@ try {
       assert.equal(await page.locator('h1').textContent(), 'Terminaste la pila, apaga la luz');
       await check(`terminada-${width}${end}`);
     }
+    if (only) continue;
     const popup = { dark, popup: true, width: 420, height: 580 };
     await open('hoy', popup);
     await shot(`popup${end}`);
@@ -327,12 +365,13 @@ try {
       'no-se-puede': { current: { title: undefined, url: undefined } },
     })) {
       await open('hoy', { ...popup, ...state });
-      if (state.news) await page.locator('.toast').waitFor();
+      if (state.news) await page.getByText(state.news.text).last().waitFor();
       await page.waitForTimeout(state.news ? 100 : 0);
       await shot(`popup-${name}${end}`);
     }
     await open('cerrar', { ...popup, current: { title: LONG, url: PAGES[3][1] } });
     await check(`popup-pestana-larga${end}`);
+    if (!without) await asked('popup-candela-', popup, shot);
     await open('hoy', { ...popup, memory: 'limit' });
     await check(`popup-memoria-limite${end}`);
     await open('hoy', { ...popup, night: true });
@@ -343,6 +382,9 @@ try {
     await check(`popup-aviso${end}`);
   }
 
+  if (only || has('--popup')) process.exitCode = 0;
+  else await rest();
+  async function rest() {
   await open('cerrar', { width: 1000, height: 860 });
   const rows = await page.evaluate(() => {
     const floor = document.querySelector('.foot').getBoundingClientRect().top;
@@ -377,6 +419,7 @@ try {
     assert.ok(await page.evaluate(() => document.activeElement.closest('.book').getBoundingClientRect().bottom <= document.querySelector('.foot').getBoundingClientRect().top + 1), `book ${n} hidden`);
   }
 
+  }
   if (process.argv.includes('--gif')) {
     const frames = path.join(temp, 'frames');
     fs.mkdirSync(frames);

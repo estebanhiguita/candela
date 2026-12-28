@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { hostOf } from '../extension/lib/url.js';
 import { Address } from './address.jsx';
-import { Button, Choice, effort, inWords, KIND, Lamp, moveRow, plural, shape, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
+import { Candela, Her, Sill } from './candela.jsx';
+import { Button, Choice, effort, inWords, KIND, moveRow, plural, shape, SIDE, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
 
 const tabsIn = (list) => list.reduce((sum, c) => sum + c.tabIds.length, 0);
 
@@ -55,7 +56,7 @@ function Summary({ entry, working }) {
   );
 }
 
-export function Review({ state, choose, close, scan, shortcuts, popup, ready, notice }) {
+export function Review({ state, choose, close, scan, shortcuts, popup, ready, notice, wish, granted }) {
   const [by, setBy] = useState('pila');
   const [active, setActive] = useState(null);
   const [work, setWork] = useState('');
@@ -65,7 +66,15 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
   const hover = useRef(0);
   const root = useRef();
   const wide = useMedia('(min-width: 860px)') && !popup;
+  const side = useMedia(SIDE) && !popup;
+  const her = useContext(Her);
   useSlide(root);
+  // Candela was told to put them together.
+  useEffect(() => {
+    if (wish?.run !== 'gather') return;
+    setBy('sitio');
+    granted();
+  }, [wish]);
   const keepFocus = useKeepFocus(root);
 
   const list = useMemo(() => state.candidates.map((c) => ({ ...c, keep: marks[c.key] ?? c.keep === true })), [state.candidates, marks]);
@@ -126,8 +135,9 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
           {left}
           {notice}
         </div>
-        <div class="scene"><Lamp /></div>
+        <div class="scene"><Candela popup={popup} /></div>
         <div class="table" />
+        {popup && <Sill />}
       </div>
     );
   }
@@ -175,7 +185,8 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
     <div class="review">
       <div class="say">
         <h1>{list.length === 1 ? 'Solo hay una en la pila' : `La pila ya va por ${inWords(list.length)}`}</h1>
-        <p class="lead">{!popup && `${list.length === 1 ? 'Lleva' : 'Llevan'} ${days} o más sin que ${list.length === 1 ? 'la' : 'las'} mires. `}Entre más grueso el libro, más tiempo te toma. Toca uno para dejarlo abierto.</p>
+        {/* In the popup Candela may be explaining this, and the pile gets the room. */}
+        {!(popup && her?.said?.key === 'cerrar') && <p class="lead">{!popup && `${list.length === 1 ? 'Lleva' : 'Llevan'} ${days} o más sin que ${list.length === 1 ? 'la' : 'las'} mires. `}Entre más grueso el libro, más tiempo te toma. Toca uno para dejarlo abierto.</p>}
         <div class="tools">
           <Choice label="Ordenar" value={by} onChange={setBy} options={[['pila', 'Todas juntas'], ['sitio', 'Por sitio'], ['tipo', 'Por tipo']]} />
           <Button quiet onPress={search} disabled={Boolean(work)}>{work === 'scan' ? 'Buscando…' : 'Buscar ahora'}</Button>
@@ -203,6 +214,7 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
             <p>{effort(current)} en {address(current)}</p>
           </aside>
         )}
+        <Candela place={side ? 'side' : 'sill'} />
       </div>
     </div>
   );

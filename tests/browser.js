@@ -79,7 +79,7 @@ function fakeAi() {
 }
 
 const context = await launch(profile, extension, [
-  `--host-resolver-rules=MAP *.example 127.0.0.1:${server.address().port}`]);
+  `--host-resolver-rules=MAP *.example 127.0.0.1:${server.address().port}`], { init: fakeAi });
 context.setDefaultTimeout(15_000);
 
 let dashboard;
@@ -88,7 +88,6 @@ const step = async (name, run) => {
   console.log(`ok  ${name}`);
 };
 try {
-  await context.addInitScript(fakeAi);
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const id = new URL(worker.url()).host;
   const state = () => worker.evaluate(async () => (await chrome.storage.local.get('state')).state);

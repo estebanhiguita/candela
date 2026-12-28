@@ -1,14 +1,16 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
-import { openToday, UNDO_TIME } from '../extension/lib/items.js';
+import { hostFails, openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
 import { emptyMemory, LASTING } from '../extension/lib/memory.js';
+import { loadCandela, suggested } from '../extension/lib/candela.js';
 import { Tabs } from './address.jsx';
+import { Her, useCandela } from './candela.jsx';
 import { Current } from './current.jsx';
-import { hostFails, HostProblem } from './host.jsx';
+import { HostProblem } from './host.jsx';
 import { Button, plural, useKeys, useReturn } from './kit.jsx';
-import { Memory, MemoryNotice, SleepReport } from './memory.jsx';
+import { IdleWatch, Memory, MemoryNotice, SleepReport, useFree } from './memory.jsx';
 import { Review } from './review.jsx';
 import { Saved } from './saved.jsx';
 import { Settings } from './settings.jsx';
@@ -19,6 +21,7 @@ const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', memori
 const ROUTES = popup ? ['hoy', 'cerrar', 'memoria'] : Object.keys(NAMES);
 document.documentElement.classList.toggle('popup', popup);
 
+const FAREWELL = 'Candela ya no está. Si la extrañas, vuelve desde Ajustes.';
 const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
 
 const loadMemory = async () => ({ ...emptyMemory(), ...(await chrome.storage.session.get('memory')).memory });
@@ -50,13 +53,16 @@ function Shortcuts({ dialog }) {
   );
 }
 
-function App({ first, firstMemory }) {
+function App({ first, firstMemory, firstCandela }) {
   const [memory, setMemory] = useState(firstMemory);
   const [state, setState] = useState(first);
   const [route, setRoute] = useState(() => routeFrom(first, Boolean(firstMemory.notice || firstMemory.report)));
   const [ai, setAi] = useState({ summarizer: 'unavailable', model: 'unavailable' });
   const [progress, setProgress] = useState(null);
   const [toast, setToast] = useState(null);
+  // The tabs that could sleep, and what Candela asks of the section on screen.
+  const [idle, setIdle] = useState(null);
+  const [wish, setWish] = useState(null);
   const main = useRef();
   const dialog = useRef();
   const timer = useRef();
@@ -67,16 +73,17 @@ function App({ first, firstMemory }) {
   // Short of memory they would take too long: the page keeps its own description.
   const summaries = ready && !short(memory);
 
-  const say = useCallback((text, undo, time = undo ? UNDO_TIME : 6000) => {
+  /** `mood` is the face that Candela puts on when she is the one who tells it. */
+  const say = useCallback((text, undo, time = undo ? UNDO_TIME : 6000, mood = 'glad') => {
     clearTimeout(timer.current);
     spoke.current = true;
-    setToast({ text, undo });
+    setToast({ text, undo, mood });
     timer.current = setTimeout(setToast, time, null);
   }, []);
   /** What was saved by hand, here, in another window or from the menu of a tab. */
   const tell = useCallback((news, undo, left) => {
     if (document.visibilityState !== 'visible') return;
-    say(news.text, undo, undo ? Math.max(left, 6000) : news.trouble ? UNDO_TIME : 6000);
+    say(news.text, undo, undo ? Math.max(left, 6000) : news.trouble ? UNDO_TIME : 6000, news.trouble ? 'worry' : 'glad');
     // In another window it may go unnoticed: it is told again on the way back.
     if (document.hasFocus()) send({ type: 'seen', at: news.at });
   }, [say]);
@@ -85,12 +92,12 @@ function App({ first, firstMemory }) {
     const { undo, news } = reply?.value ?? {};
     if (news && !news.seen) tell(news, news.token && news.token === undo?.token ? undo.token : null, undo?.left);
     // The popup forgets everything when it closes, but the decision can still be undone.
-    else if (undo && !spoke.current) say(news && news.token === undo.token ? news.text : 'Todavía puedes deshacer lo último.', undo.token, undo.left);
+    else if (undo && !spoke.current) say(news && news.token === undo.token ? news.text : 'Todavía puedes deshacer lo último.', undo.token, undo.left, 'calm');
   }, [say, tell]);
   const ask = useCallback(async (message) => {
     const reply = await send(message);
     if (reply?.ok) return { value: reply.value };
-    say('No se pudo completar. No se perdió nada; inténtalo de nuevo.');
+    say('No se pudo completar. No se perdió nada; inténtalo de nuevo.', null, undefined, 'worry');
     return null;
   }, [say]);
   const learn = (states) => {
@@ -160,7 +167,7 @@ function App({ first, firstMemory }) {
     const reply = await ask({ type: 'undo', token });
     if (!reply) return;
     const { done, opened, kept } = reply.value;
-    if (!done) say('Ya no se puede deshacer. Búscala en Guardadas.');
+    if (!done) say('Ya no se puede deshacer. Búscala en Guardadas.', null, undefined, 'worry');
     else {
       const parts = [];
       if (opened) parts.push(`${plural(opened, 'pestaña abierta', 'pestañas abiertas')} otra vez.`);
@@ -184,12 +191,12 @@ function App({ first, firstMemory }) {
     if (kept) parts.push(`${plural(kept, 'sigue abierta porque cambió', 'siguen abiertas porque cambiaron')}.`);
     if (handled) parts.push(`${plural(handled, 'ya se había atendido', 'ya se habían atendido')} en otra ventana.`);
     if (closed && hostFails(await load())) parts.push('Aún no llegan a Obsidian.');
-    say(parts.join(' ') || 'Todas siguen abiertas.', token);
+    say(parts.join(' ') || 'Todas siguen abiertas.', token, undefined, closed && !kept ? 'glad' : 'calm');
     summarize();
   };
   const sync = async () => {
     const reply = await ask({ type: 'sync' });
-    if (reply) say(reply.value ? 'Obsidian está conectado.' : 'Obsidian sigue sin recibir tus páginas.');
+    if (reply) say(reply.value ? 'Obsidian está conectado.' : 'Obsidian sigue sin recibir tus páginas.', null, undefined, reply.value ? 'glad' : 'worry');
   };
   const startAi = async () => {
     // Called before anything else, while the click still counts.
@@ -198,7 +205,7 @@ function App({ first, firstMemory }) {
     const ok = await work;
     setProgress(null);
     learn(await availability());
-    say(ok ? 'Resúmenes activados.' : 'Chrome no pudo activar los resúmenes en este Mac.');
+    say(ok ? 'Resúmenes activados.' : 'Chrome no pudo activar los resúmenes en este Mac.', null, undefined, ok ? 'glad' : 'worry');
     summarize();
   };
 
@@ -235,6 +242,29 @@ function App({ first, firstMemory }) {
     document.title = memory.notice ? 'Tu Mac va justo de memoria' : memory.report ? 'Se durmieron pestañas' : 'Pestañas';
   }, [memory.notice, memory.report]);
 
+  const free = useFree({ ask, say, closed, summaries });
+  /** What Candela offers is always something that can already be done here. */
+  const perform = ({ run, arg }) => {
+    if (run === 'go') go(arg);
+    if (run === 'undo') return undo();
+    if (run === 'sync') return sync();
+    if (run === 'quiet') return ask({ type: 'quiet' });
+    if (run === 'free') return free.sleep(suggested(idle))();
+    if (run === 'today') return act(state.items[arg], 'today', 'Ya está en Hoy.');
+    if (run === 'front' || run === 'gather') setWish({ run, arg });
+    if (run === 'remove') say(FAREWELL);
+    // She is back: the farewell no longer holds.
+    if (run === 'back') setToast((now) => (now?.text === FAREWELL ? null : now));
+    if (run === 'full') return chrome.storage.session.set({ tour: true }).then(() => ask({ type: 'show', view: 'hoy' })).then(() => window.close());
+    return undefined;
+  };
+  const her = useCandela({ first: firstCandela, route, state, memory, idle, news: toast, busy: free.work === 'sleep', popup, perform });
+  const { shown, asleep } = her.candela;
+  useLayoutEffect(() => {
+    if (shown) document.documentElement.dataset.candela = asleep ? 'asleep' : 'awake';
+    else delete document.documentElement.dataset.candela;
+  }, [shown, asleep]);
+
   // The lamp goes off when nothing is left for today.
   const night = route === 'hoy' && !openToday(state, Date.now()).length;
   useLayoutEffect(() => { document.documentElement.classList.toggle('night', night); }, [night]);
@@ -242,14 +272,15 @@ function App({ first, firstMemory }) {
   // The message never covers what the table holds.
   useLayoutEffect(() => {
     if (!toast) return;
-    const table = document.querySelector('.table')?.getBoundingClientRect();
+    const table = [...document.querySelectorAll('.table.foot'), ...document.querySelectorAll('.table')].find((el) => el.offsetHeight)?.getBoundingClientRect();
     area.current.style.bottom = `${table ? Math.max(0, innerHeight - table.top) : 0}px`;
   });
 
-  const shared = { state, memory, go, shortcuts, popup, ready, notice };
+  const shared = { state, memory, go, shortcuts, popup, ready, notice, wish, granted: () => setWish(null) };
   const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
   return (
     <Tabs.Provider value={{ ask, say, popup }}>
+      <Her.Provider value={shown ? her : null}>
       {popup && <Current state={state} ask={ask} />}
       <header>
         {!popup && <span class="brand">Pestañas</span>}
@@ -267,26 +298,29 @@ function App({ first, firstMemory }) {
       </header>
       <main ref={main} tabIndex={-1}>
         {memory.report && <SleepReport memory={memory} ask={ask} />}
-        {route !== 'memoria' && memory.notice > 0 && <MemoryNotice memory={memory} ask={ask} say={say} closed={closed} summaries={summaries} go={go} />}
-        {route !== 'ajustes' && hostFails(state) && <HostProblem state={state} sync={sync} band />}
+        {route !== 'memoria' && memory.notice > 0 && her.awake && <IdleWatch memory={memory} ask={ask} onIdle={setIdle} />}
+        {route !== 'memoria' && memory.notice > 0 && !her.tells('memory') && <MemoryNotice memory={memory} ask={ask} say={say} closed={closed} summaries={summaries} go={go} />}
+        {route !== 'ajustes' && hostFails(state) && !her.tells('obsidian') && <HostProblem state={state} sync={sync} band />}
         {route === 'hoy' && <Today {...shared} act={act} />}
         {route === 'cerrar' && <Review {...shared} close={close} choose={(keys, keep) => ask({ type: 'choose', keys, keep }).then(async () => setState(await load()))} scan={() => ask({ type: 'scan' }).then(summarize)} />}
         {route === 'guardadas' && <Saved {...shared} act={act} />}
-        {route === 'memoria' && <Memory {...shared} summaries={summaries} ask={ask} say={say} closed={closed} />}
-        {route === 'ajustes' && <Settings {...shared} ask={ask} say={say} sync={sync} />}
+        {route === 'memoria' && <Memory {...shared} summaries={summaries} ask={ask} say={say} closed={closed} onIdle={setIdle} />}
+        {route === 'ajustes' && <Settings {...shared} her={her} ask={ask} say={say} sync={sync} />}
       </main>
-      <div class={`toast-area${route === 'guardadas' ? ' left' : ''}`} role="status" ref={area}>
-        {toast && (
+      <div class={`toast-area${route === 'guardadas' ? ' left' : ''}`} role={her.tellsNews ? undefined : 'status'} ref={area}>
+        {toast && !her.tellsNews && (
           <div class="toast"><span>{toast.text}</span>
             {toast.undo && <Button keys={shortcuts && 'Z'} onPress={undo}>Deshacer</Button>}</div>
         )}
       </div>
+      <p class="sr" role="status">{her.awake || her.talking ? her.spoken : ''}</p>
       {!popup && <Shortcuts dialog={dialog} />}
+      </Her.Provider>
     </Tabs.Provider>
   );
 }
 
-Promise.all([load(), loadMemory()]).then(([state, memory]) => {
-  render(<App first={state} firstMemory={memory} />, document.body);
+Promise.all([load(), loadMemory(), loadCandela()]).then(([state, memory, candela]) => {
+  render(<App first={state} firstMemory={memory} firstCandela={candela} />, document.body);
   performance.mark('ready');
 });

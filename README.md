@@ -5,7 +5,8 @@ collects the ones you have not looked at for three days, summarizes them on your
 Mac, closes them when you say so, and proposes up to three each morning. Tasks
 are kept in an Obsidian note. It also notices when the Mac runs short of memory
 and puts forgotten tabs to sleep before it stalls. Any tab can also be saved at once,
-from its right-click menu or from the icon. The interface and the notes are in Spanish.
+from its right-click menu or from the icon. Candela, the bedside lamp, helps with a few
+words and can be turned off. The interface and the notes are in Spanish.
 
 Each page is a book on a bedside table: its colour is what to do with it (red do,
 blue read, green look up) and its thickness is the reading time.
@@ -27,6 +28,14 @@ blue read, green look up) and its thickness is the reading time.
 | Memoria | The notice, dark |
 |---|---|
 | ![Memory of the Mac](docs/screenshots/memoria.png) | ![Notice when memory runs short](docs/screenshots/memoria-aviso-oscuro.png) |
+
+| Candela | Her questions, dark |
+|---|---|
+| ![Candela greets](docs/screenshots/candela-1280-saludo.png) | ![Questions she answers](docs/screenshots/candela-1280-preguntas-oscuro.png) |
+
+| In the popup | Asleep |
+|---|---|
+| ![Candela peeks from the bottom](docs/screenshots/popup.png) | ![Candela asleep, light off](docs/screenshots/candela-1280-dormida.png) |
 
 ## Install
 
@@ -128,6 +137,26 @@ model for summaries needs a lot of it. It complements Chrome's own Memory Saver,
 Extensions can neither read nor change that setting. `chrome.tabs.discard()` does
 not have its protections: in Chromium 161 it unloaded pinned and protected tabs and
 half-filled forms, and lost what was written in rich editors and password fields.
+
+## Candela
+
+The lamp by the pile is somebody. She says one thing at a time, always from what is
+stored or from what just happened, and offers at most two actions, all of which are
+also somewhere on the screen. There is no AI model behind her: her sentences are written in
+`extension/lib/candela.js`, and nothing is sent anywhere.
+
+- **What she tells:** how long today's pages take, which site has most forgotten
+  tabs, what has waited longest, how the memory is, and the result of what you do,
+  with **Deshacer**. The notices about the memory and about Obsidian are hers while she is
+  awake and on screen; otherwise the screen shows them, never both.
+- **Once:** each remark is made once a day. She makes no sound and never takes the focus.
+- **Touch her** for a short list of questions about the section, with written answers.
+- **Pull her cord** and she sleeps, silent and with the light off, in every window and
+  after a restart, until you touch her or pull it again. Where she has no cord, as in the
+  popup, **Apagar la luz** is among her questions.
+- **Remove her** in **Ajustes**, with **Mostrar a Candela**. What stays is the plain lamp.
+- Her eyes follow the pointer and she blinks, unless macOS asks for reduced motion or the
+  page is hidden.
 
 ## Keyboard
 

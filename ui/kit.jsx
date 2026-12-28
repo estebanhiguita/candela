@@ -1,9 +1,11 @@
 // Small pieces shared by every screen.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { postponedTo } from '../extension/lib/items.js';
+import { inWords, plural } from '../extension/lib/text.js';
+
+export { inWords, plural };
 
 export const KIND = { hacer: 'Hacer', consultar: 'Consultar', leer: 'Leer' };
-export const plural = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
 const DATE = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long' });
 const SHORT = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short' });
 /** "martes, 6 de enero" reads better here without its comma. */
@@ -13,9 +15,6 @@ export const shortDate = (time) => SHORT.format(time);
 export const postponed = (settings) => `Pospuesta hasta el ${longDate(postponedTo(Date.now(), settings.morningHour))}.`;
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const WORDS = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece',
-  'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte'];
-export const inWords = (n) => WORDS[n] ?? n.toLocaleString('es');
 const DOES = { hacer: 'Lo haces', leer: 'Lo lees', consultar: 'Lo consultas' };
 const FOR = { hacer: 'Para hacer', leer: 'Para leer', consultar: 'Para consultar' };
 export const effort = ({ kind, minutes }) => (minutes > 0 ? `${DOES[kind]} en ${plural(minutes, 'minuto', 'minutos')}` : FOR[kind]);
@@ -128,6 +127,9 @@ export function useMedia(query) {
   }, [query]);
   return match;
 }
+
+/** Wide enough for Candela to stand beside a tall pile. */
+export const SIDE = '(min-width: 960px)';
 
 /** Runs when the owner comes back to this window or tab. */
 export function useReturn(action) {

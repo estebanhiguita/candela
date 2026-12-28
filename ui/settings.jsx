@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
-import { waitingForNote } from '../extension/lib/items.js';
-import { hostFails, HostProblem } from './host.jsx';
+import { hostFails, waitingForNote } from '../extension/lib/items.js';
+import { Candela } from './candela.jsx';
+import { HostProblem } from './host.jsx';
 import { Button, plural } from './kit.jsx';
 import { MemoryLine } from './memory.jsx';
 
@@ -12,7 +13,7 @@ const IDLE = {
   busy: 'La nota se está editando. Se intentará de nuevo.',
 };
 
-export function Settings({ state, ask, say, sync, ready, notice, memory, go }) {
+export function Settings({ state, ask, say, sync, ready, notice, memory, go, her }) {
   const { host, settings } = state;
   const [form, setForm] = useState(null);
   const values = form ?? { ...settings, sensitive: settings.sensitive.join('\n') };
@@ -61,6 +62,14 @@ export function Settings({ state, ask, say, sync, ready, notice, memory, go }) {
             ? 'Activados. Se hacen dentro de este Mac.'
             : 'Este Chrome no ofrece resúmenes en el Mac. Las páginas se guardan con su descripción.'}</p>}</div>
         </section>
+        <section class="field">
+          <label for="candela">Mostrar a Candela</label>
+          <div>
+            <input id="candela" type="checkbox" checked={her.candela.shown} aria-describedby="candela-help" onChange={(event) => her.show(event.currentTarget.checked)} />
+            <p id="candela-help">La lámpara que habla. Sin ella todo funciona igual, y los avisos los da la pantalla.</p>
+            {her.candela.shown && <Button onPress={() => her.act({ run: 'tour', arg: 0 })}>Repetir el recorrido</Button>}
+          </div>
+        </section>
       </div>
       <form onSubmit={save}>
         <div class="say">
@@ -100,6 +109,7 @@ export function Settings({ state, ask, say, sync, ready, notice, memory, go }) {
             <button type="submit" class="go" disabled={!form}>Guardar ajustes</button>
             <p>{form ? 'Hay cambios sin guardar.' : 'Todo está guardado.'}</p>
           </div>
+          <Candela place="sill" />
         </div>
       </form>
     </div>
