@@ -1,4 +1,4 @@
-import { applyNote, toMessage, toSync } from './items.js';
+import { applyNote, startNotes, toMessage, toSync } from './items.js';
 import { load, update } from './store.js';
 
 const HOST = 'dev.pestanas.notes';
@@ -12,7 +12,7 @@ async function send(message, timeout = 60_000) {
   try {
     const call = chrome.runtime.sendNativeMessage(HOST, { protocol: 1, ...message });
     const reply = await Promise.race([call, late]);
-    return reply?.ok ? reply : { ok: false, error: reply?.error ?? 'internal' };
+    return reply?.ok ? reply : { ...reply, ok: false, error: reply?.error ?? 'internal' };
   } catch (error) {
     const text = String(error?.message);
     if (/not found/i.test(text)) return { ok: false, error: 'not_installed' };
@@ -32,24 +32,60 @@ export async function readMemory() {
   return sound ? { ok: true, memory: { level, swap, available, total } } : { ok: false, error: 'internal' };
 }
 
+const PLACES = ['obsidian', 'folder', 'none'];
+
+/** The name of the notes that answered when they are not the ones known here, or null. */
+function otherNotes(reply, known) {
+  if (reply.place === 'none' || !(reply.ok || reply.error === 'other_notes')) return null;
+  // An old program does not name them, and the ones it used are the same after updating it.
+  const name = reply.notes ?? '';
+  return name === known || (!known && reply.unnamed) ? null : name;
+}
+
+const HOMES = { true: 'Archivo.md', false: 'Tareas.md' };
+
+async function exchange() {
+  const state = await load();
+  const notes = state.host.notes ?? '';
+  const messages = toSync(state, Date.now()).map(toMessage);
+  let reply = messages.length ? { ok: true } : await send({ type: 'ping' });
+  let missing = [];
+  const joined = new Set();
+  for (let at = 0; reply.ok && at < messages.length; at += BATCH) {
+    // A note that was not there deleted nothing, though the first batch wrote it again.
+    const batch = messages.slice(at, at + BATCH)
+      .map((sent) => (sent.base && !sent.lookup && missing.includes(HOMES[sent.base.archived]) ? { ...sent, base: null } : sent));
+    reply = await send({ type: 'sync', notes, items: batch });
+    if (!reply.ok || !Array.isArray(reply.results) || reply.place === 'none' || otherNotes(reply, notes) !== null) break;
+    missing = [...missing, ...(reply.missing ?? [])];
+    const byId = new Map(reply.results.map((result) => [result.id, result]));
+    await update((s) => {
+      // Stored, in case the next batches do not get an answer.
+      for (const item of Object.values(s.items)) if (item.base && !item.gone && missing.includes(HOMES[item.base.archived]) && !joined.has(item.id)) item.base = null;
+      for (const { id } of batch) joined.add(id);
+      for (const sent of batch) {
+        if (byId.has(sent.id)) applyNote(s, sent, byId.get(sent.id), Date.now());
+      }
+    });
+  }
+  return { reply, other: otherNotes(reply, notes) };
+}
+
 /** Bring the note and the saved pages together. What fails stays waiting. */
 export function syncNotes() {
   return navigator.locks.request('notes', async () => {
-    const messages = toSync(await load(), Date.now()).map(toMessage);
-    let reply = messages.length ? { ok: true } : await send({ type: 'ping' });
-    for (let at = 0; reply.ok && at < messages.length; at += BATCH) {
-      const batch = messages.slice(at, at + BATCH);
-      reply = await send({ type: 'sync', items: batch });
-      if (!reply.ok || !Array.isArray(reply.results)) break;
-      const byId = new Map(reply.results.map((result) => [result.id, result]));
-      await update((state) => {
-        for (const sent of batch) {
-          if (byId.has(sent.id)) applyNote(state, sent, byId.get(sent.id), Date.now());
-        }
-      });
+    let { reply, other } = await exchange();
+    // The owner chose another folder: everything is written there again.
+    for (let turn = 0; other !== null && turn < 2; turn += 1) {
+      await update((state) => startNotes(state, other));
+      ({ reply, other } = await exchange());
     }
     await update((state) => {
-      state.host = { ok: reply.ok, error: reply.ok ? '' : reply.error, at: Date.now() };
+      const { place, notes } = state.host;
+      state.host = {
+        ok: reply.ok, error: reply.ok ? '' : reply.error, at: Date.now(), notes: reply.ok && reply.notes ? reply.notes : notes,
+        place: PLACES.includes(reply.place) ? reply.place : place,
+      };
     });
     return reply.ok;
   });

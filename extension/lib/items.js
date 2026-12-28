@@ -209,18 +209,42 @@ export function toSync(state, now) {
   );
 }
 
+/** Whether some note ever had a line of these pages. */
+const written = (items) => Object.values(items).some((item) => item.base && !item.gone);
+
+/** Where the owner keeps the notes: obsidian, folder, none, or '' when nothing has said it yet. */
+export function placeOf({ host, items }) {
+  if (host.place) return host.place;
+  // Up to version 1.7 the program only knew Obsidian, and did not say it.
+  const silent = ['not_checked', 'not_installed', 'host_failed'].includes(host.error);
+  return host.ok || !silent || written(items) ? 'obsidian' : '';
+}
+
+/** The notes are now others: what was known of the lines of the previous ones does not hold. */
+export function startNotes(state, name) {
+  const items = Object.values(state.items).filter((item) => !item.gone);
+  const before = state.host.notes;
+  const { [name]: known = {}, ...others } = state.earlier ?? {};
+  // Remembered as a number, in case the owner goes back to them.
+  if (before) others[before] = Object.fromEntries(items.filter((item) => item.base).map((item) => [item.id, item.base.done + 2 * item.base.archived]));
+  state.earlier = Object.fromEntries(Object.entries(others).slice(-3));
+  for (const item of items) item.base = Object.hasOwn(known, item.id) ? { done: known[item.id] % 2 === 1, archived: known[item.id] > 1 } : null;
+  state.host = { ...state.host, notes: name };
+}
+
 export function waitingForNote(state) {
+  if (placeOf(state) === 'none') return 0;
   return Object.values(state.items).filter((i) => !i.gone && !same(i.base, flags(i))).length;
 }
 
 /** These pass without help, so they only matter while something waits. */
 const PASSING = ['timeout', 'icloud_pending', 'busy'];
 
-/** Whether the owner should know. Not using Obsidian at all is fine. */
+/** Whether the owner should know. Not keeping notes at all is fine. */
 export function hostFails(state) {
   const { ok, error } = state.host;
-  if (ok || error === 'not_checked') return false;
-  if (error === 'not_installed') return Object.values(state.items).some((item) => item.base);
+  if (ok || error === 'not_checked' || placeOf(state) === 'none') return false;
+  if (error === 'not_installed') return written(state.items);
   return !PASSING.includes(error) || waitingForNote(state) > 0;
 }
 

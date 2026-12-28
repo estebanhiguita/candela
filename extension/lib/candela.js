@@ -2,7 +2,7 @@
 // and date comes from the stored state. She is a way of telling and nothing else,
 // so anything important is also told without her.
 import { DAY } from './rules.js';
-import { dayOf, hostFails, isPending, morning, openToday, returnsOn } from './items.js';
+import { dayOf, hostFails, isPending, morning, openToday, placeOf, returnsOn } from './items.js';
 import { inWords, oneLine, plural } from './text.js';
 import { hostOf } from './url.js';
 
@@ -155,7 +155,7 @@ export const alarm = (context) => (context.memory.notice > 0 ? offerSleep(contex
 /** What she would remark on this section, or null when there is nothing worth it. */
 export function remark(context) {
   const { route, state, now } = context;
-  if (route !== 'ajustes' && hostFails(state) && context.candela && !wasTold(context.candela, 'obsidian', state, now)) return obsidian;
+  if (route !== 'ajustes' && hostFails(state) && context.candela && !wasTold(context.candela, 'obsidian', state, now)) return notesTrouble(state);
   if (route === 'hoy') {
     const items = openToday(state, now);
     return items.length ? HOY.pages({ ...context, items }) : HOY.none(context);
@@ -166,10 +166,11 @@ export function remark(context) {
   return route === 'memoria' ? aboutMemory(context) : null;
 }
 
-export const obsidian = {
-  key: 'obsidian', mood: 'worry', text: 'Obsidian no recibe tus páginas. Aquí siguen a salvo.',
+/** The key is older than the notes outside Obsidian, and it is stored. */
+const notesTrouble = (state) => ({
+  key: 'obsidian', mood: 'worry', text: `${placeOf(state) === 'obsidian' ? 'Obsidian no recibe' : 'Tus notas no reciben'} tus páginas. Aquí siguen a salvo.`,
   acts: [{ label: 'Ver qué hacer', run: 'go', arg: 'ajustes' }, { label: 'Comprobar', run: 'sync' }],
-};
+});
 
 // --- When she is spoken to ------------------------------------------------------
 
@@ -188,6 +189,10 @@ function tour(step, { state, memory }) {
   };
 }
 
+const SYNCED = {
+  obsidian: ' Si tu bóveda se sincroniza, las notas van con ella.',
+  folder: ' Si tu carpeta se sincroniza, las notas van con ella.',
+};
 const ANSWERS = {
   start: ['¿Por dónde empiezo?', ({ state, now }) => {
     const items = openToday(state, now);
@@ -207,9 +212,11 @@ const ANSWERS = {
   regret: ['¿Y si me arrepiento?', () => 'Tienes 20 segundos para deshacer. Después, la encuentras en Guardadas.'],
   long: ['¿Cuánto tiempo se quedan?', () => 'El que quieras. La que pase 30 días propuesta y sin respuesta va al archivo, pero no se borra.'],
   now: ['¿Puedo guardar una ya mismo?', () => 'Sí. Ponte en su pestaña, pulsa el icono de Pestañas y elige «Guardar y cerrar».'],
-  notes: ['¿Llegan a Obsidian?', ({ state }) => {
+  notes: [({ state }) => (placeOf(state) === 'obsidian' ? '¿Llegan a Obsidian?' : '¿Dónde quedan guardadas?'), ({ state }) => {
+    const place = placeOf(state);
+    if (place === 'none' || !place) return 'Aquí, en Chrome. En Ajustes puedes descargar una copia, por si quitas la extensión.';
+    if (place === 'folder') return `Aquí, en Chrome${state.host.ok ? ', y en tu carpeta: las pendientes en Tareas.md y las archivadas en Archivo.md' : '. Ahora mismo no llegan a tus notas: en Ajustes está qué hacer'}.`;
     if (state.host.ok) return 'Sí. Las pendientes están en Tareas.md y las archivadas, en Archivo.md.';
-    if (state.host.error === 'not_installed') return 'Todavía no. Si usas Obsidian, abre native/install.command, en la carpeta de Pestañas, y elige tu bóveda.';
     return 'Ahora mismo no. En Ajustes está lo que pasa y qué hacer.';
   }],
   sleep: ['¿Qué es dormir una pestaña?', () => 'Suelta su memoria y se queda en su sitio. Cuando la abres, se vuelve a cargar.'],
@@ -224,7 +231,7 @@ const ANSWERS = {
     if (memory.state in TENSE) return `${TENSE[memory.state]}. En Memoria puedes dormir pestañas.`;
     return 'No lo sé: ahora no puedo ver su memoria. En Memoria está el porqué.';
   }],
-  privacy: ['¿Quién ve mis páginas?', ({ state }) => `Solo tú: Pestañas no envía nada a internet, y los sitios privados ni los leo.${state.host.ok ? ' Si tu bóveda se sincroniza, las notas van con ella.' : ''}`],
+  privacy: ['¿Quién ve mis páginas?', ({ state }) => `Solo tú: Pestañas no envía nada a internet, y los sitios privados ni los leo.${state.host.ok ? SYNCED[placeOf(state)] ?? '' : ''}`],
   quiet: ['¿Cómo te apago?', ({ cord }) => `${cord ? 'Tira de mi cordón y me duermo' : 'Tócame y elige «Apagar la luz»'}. Si no me quieres aquí, desmarca «Mostrar a Candela».`],
 };
 const ASK = {
@@ -234,6 +241,8 @@ const ASK = {
   memoria: ['sleep', 'never', 'alone', 'mac'],
   ajustes: ['quiet', 'notes', 'privacy'],
 };
+
+const questionOf = (id, context) => (typeof ANSWERS[id][0] === 'function' ? ANSWERS[id][0](context) : ANSWERS[id][0]);
 
 /** Her side of a conversation that the owner began, or the first greeting. */
 export function answer(talk, context) {
@@ -246,7 +255,7 @@ export function answer(talk, context) {
     return {
       mood: 'calm', text: '¿Qué quieres saber?', list: true,
       acts: [
-        ...ASK[context.route].map((question) => ({ label: ANSWERS[question][0], run: 'answer', arg: question })),
+        ...ASK[context.route].map((question) => ({ label: questionOf(question, context), run: 'answer', arg: question })),
         ...(context.route === 'ajustes' ? [{ label: '¿Me repites el recorrido?', run: 'tour', arg: 0 }] : []),
         // Where she has no cord.
         ...(context.cord ? [] : [{ label: 'Apagar la luz', run: 'sleep' }]),

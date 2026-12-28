@@ -1,9 +1,9 @@
 #!/usr/bin/python3 -IB
 """Installs, updates or removes the local program for the current macOS user.
 
-It asks for the vault and for the folder inside it, and builds a small program
-that can only write there. The answer is stored next to that program, never in
-this repository.
+It asks where to keep the notes: in an Obsidian vault, in any other folder, or
+nowhere, only to watch the memory. Then it builds a small program that can only
+write there. The answer is stored next to that program, never in this repository.
 """
 
 import argparse
@@ -13,13 +13,18 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
 import tempfile
 
-HOST_NAME = "dev.pestanas.notes"
 HERE = os.path.dirname(os.path.realpath(__file__))
+# Started without its own folder in the path, so that nothing there can stand for a module.
+sys.path.append(HERE)
+import note_store  # noqa: E402
+
+HOST_NAME = "dev.pestanas.notes"
 MANIFEST = os.path.join(HERE, "..", "extension", "manifest.json")
 SUPPORT = os.path.expanduser("~/Library/Application Support")
 # The name macOS shows when it asks for permission.
@@ -62,25 +67,104 @@ def notes_folder(vault, inside):
     return folder
 
 
-def saved_folder(app_dir):
-    """The folder chosen last time, if it is still inside a vault."""
+def ancestors(path):
+    """The folder and every one above it, from the inside out."""
+    while True:
+        yield path
+        if path == os.path.dirname(path):
+            return
+        path = os.path.dirname(path)
+
+
+def same(path, other):
+    # By what they are and not by name: macOS ignores letter case.
+    return os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other)
+
+
+def plain_folder(outside, inside, app_dir=None):
+    """A folder of the owner, outside any place that macOS or a program manages."""
+    outside = os.path.realpath(os.path.expanduser(outside))
+    if not os.path.isdir(outside):
+        sys.exit("No existe la carpeta: " + outside)
+    parts = [part for part in inside.split("/") if part]
+    if not parts or any(part.startswith(".") for part in parts):
+        sys.exit("Escribe el nombre de una carpeta, por ejemplo: Pestañas")
+    folder = os.path.join(outside, *parts)
+    if not os.path.isdir(os.path.dirname(folder)):
+        sys.exit("Primero crea esta carpeta: " + os.path.dirname(folder))
+    if os.path.realpath(folder) != folder:
+        sys.exit("La carpeta no puede ser un enlace a otro lugar.")
+    if os.path.lexists(folder) and not os.path.isdir(folder):
+        sys.exit("Ahí ya hay un archivo con ese nombre: " + folder)
+
+    home = os.path.realpath(os.path.expanduser("~"))
+    unsafe = "No se pueden guardar notas en: %s\nElige una carpeta tuya, por ejemplo Documentos." % folder
+    chain = list(ancestors(folder))
+    depth = next((at for at, path in enumerate(chain) if same(path, home)), None)
+    if depth == 0:
+        sys.exit(unsafe)
+    if depth is None:
+        # Outside the home folder only another disk can be the owner's.
+        disks = next((at for at, path in enumerate(chain) if same(path, "/Volumes")), None)
+        if disks is None or disks < 2:
+            sys.exit(unsafe)
+        own = chain[:disks]
+    else:
+        own = chain[:depth]
+        library = os.path.join(home, "Library")
+        synced = [os.path.join(library, name) for name in ("Mobile Documents", "CloudStorage")]
+        for at, path in enumerate(own):
+            # iCloud Drive and the like live there, one level further down.
+            if same(path, library) and not (at > 2 and any(same(own[at - 1], name) for name in synced)):
+                sys.exit(unsafe)
+    if any(os.path.basename(path).startswith(".") for path in own):
+        sys.exit(unsafe)
+    for managed in (os.path.join(HERE, ".."), app_dir):
+        if managed and any(same(path, managed) for path in chain):
+            sys.exit("Esa carpeta es de Pestañas y se reemplaza al actualizar. Elige otra.")
+    # The home folder too, in case it is somebody else's.
+    private = depth is None  # On other disks macOS often gives everything to everybody.
+    for path in reversed(list(filter(os.path.exists, own if depth is None else chain[:depth + 1]))):
+        info = os.stat(path)
+        shared = not private and info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        # Nobody else gets past a closed folder, such as Documents.
+        private = private or not info.st_mode & (stat.S_IXGRP | stat.S_IXOTH)
+        if info.st_uid != os.getuid() or shared:
+            sys.exit("Esa carpeta no es solo tuya: %s\nElige una carpeta tuya, por ejemplo Documentos." % path)
+    return folder
+
+
+def saved_choice(app_dir):
+    """What was chosen last time, and whether it can still be used."""
     try:
         with open(os.path.join(app_dir, "config.json"), encoding="utf-8") as handle:
-            folder = json.load(handle)["folder"]
+            saved = json.load(handle)
+        # Up to version 1.7 there was only a folder, always in a vault.
+        choice = {"place": saved.get("place", "obsidian"), "folder": saved.get("folder"),
+                  "unnamed": saved.get("unnamed", "")}
+        if "place" not in saved and os.path.isdir(choice["folder"]):
+            choice["unnamed"] = note_store.name_of(os.stat(choice["folder"]))
+        if not isinstance(choice["unnamed"], str) or choice["place"] not in ("obsidian", "folder", "none"):
+            return None, False
+        if choice["place"] == "none":
+            return choice, True
+        folder = os.fspath(choice["folder"])
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None, False
+    try:
+        if choice["place"] == "folder":
+            return choice, plain_folder(os.path.dirname(folder), os.path.basename(folder), app_dir) == folder
         vault = os.path.dirname(folder)
         while not os.path.isdir(os.path.join(vault, ".obsidian")):
             if vault == os.path.dirname(vault):
-                return None
+                return choice, False
             vault = os.path.dirname(vault)
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    try:
-        return notes_folder(vault, os.path.relpath(folder, vault))
+        return choice, notes_folder(vault, os.path.relpath(folder, vault)) == folder
     except SystemExit:
-        return None
+        return choice, False
 
 
-def program_source(folder, ident):
+def program_source(folder, ident, place="obsidian", unnamed=""):
     """Everything that runs, as one Python program."""
     lines = ["import sys, types"]
     for name in ("note_store", "mac_memory", "host"):
@@ -88,7 +172,7 @@ def program_source(folder, ident):
             code = handle.read()
         lines.append("module = sys.modules[%r] = types.ModuleType(%r)" % (name, name))
         lines.append("exec(compile(%r, %r, 'exec'), module.__dict__)" % (code, name + ".py"))
-    lines.append("module.main(%r, %r)" % (folder, ident))
+    lines.append("module.main(%r, %r, %r, %r)" % (folder, ident, place, unnamed))
     return "\n".join(lines).encode("utf-8")
 
 
@@ -193,6 +277,53 @@ def ask(question, default=None):
     return answer or default or sys.exit("Cancelado: no se cambió nada.")
 
 
+def choose(args, saved, usable):
+    """Returns the place and the folder, or None when no notes are kept."""
+    if args.no_notes:
+        return "none", None
+    if args.inside:
+        return "folder", plain_folder(args.inside, args.folder or "Pestañas", args.app_dir)
+    if not args.vault and not args.folder and usable:
+        print("Ahora no guardas notas: solo se vigila la memoria." if saved["place"] == "none"
+              else "Tus notas están en: " + saved["folder"])
+        if not input("Pulsa Enter para seguir igual, o escribe n para cambiar: ").strip():
+            return saved["place"], None if saved["place"] == "none" else saved["folder"]
+    elif saved and not usable and not args.vault and not args.folder:
+        print("No se puede usar la carpeta anterior: %s" % saved["folder"])
+    answer = "1" if args.vault or args.folder else ""
+    if not answer:
+        print("¿Dónde quieres guardar las notas?")
+        print("  1  En Obsidian")
+        print("  2  En otra carpeta, por ejemplo dentro de Documentos. No hace falta Obsidian.")
+        print("  3  En ningún lado: solo vigilar la memoria del Mac")
+    while answer not in ("1", "2", "3"):
+        answer = ask("Escribe 1, 2 o 3 y pulsa Enter: ")
+    if answer == "3":
+        return "none", None
+    if answer == "2":
+        outside = ask("Arrastra aquí la carpeta donde irán y pulsa Enter [Documentos]: ", "~/Documents")
+        inside = ask("Nombre de la carpeta de notas dentro de ella [Pestañas]: ", "Pestañas")
+        return "folder", plain_folder(outside, inside, args.app_dir)
+    vault = args.vault or ask("Arrastra aquí la carpeta de tu bóveda de Obsidian y pulsa Enter: ")
+    inside = args.folder or ask("Carpeta para las notas dentro de la bóveda [Pestañas]: ", "Pestañas")
+    return "obsidian", notes_folder(vault, inside)
+
+
+def tell_change(before, folder):
+    """What happens with the notes that were in use."""
+    if not before or not before["folder"] or before["folder"] == folder:
+        return
+    if not os.path.isdir(before["folder"]):
+        print("La carpeta anterior ya no está: " + before["folder"])
+        return
+    if folder is None:
+        if before["place"] != "none":
+            print("Tus notas se quedan en: %s\nNo se borró nada, pero ya no se actualizan." % before["folder"])
+        return
+    print("Tus notas anteriores se quedan en: %s\nNo se borró nada. Tus páginas guardadas se escribirán también en la "
+          "carpeta nueva; lo que añadiste a mano en las anteriores no se copia." % before["folder"])
+
+
 def remove(paths):
     for path in paths:
         if os.path.exists(path):
@@ -210,13 +341,17 @@ def remove_programs(app_dir, keep=None):
 def main():
     parser = argparse.ArgumentParser(description="Instala el programa local de Pestañas.")
     parser.add_argument("--vault", help="carpeta de la bóveda de Obsidian")
-    parser.add_argument("--folder", help="carpeta para las notas, dentro de la bóveda")
+    parser.add_argument("--inside", help="carpeta tuya, fuera de Obsidian, donde quedará la de las notas")
+    parser.add_argument("--folder", help="nombre de la carpeta de notas, dentro de la bóveda o de la carpeta")
+    parser.add_argument("--no-notes", action="store_true", help="sin notas, solo para vigilar la memoria")
     parser.add_argument("--browser-dir", default=os.path.join(SUPPORT, "Google", "Chrome"),
                         help="carpeta de datos del navegador")
     parser.add_argument("--app-dir", default=os.path.join(SUPPORT, "Pestanas Chrome"),
                         help="carpeta donde queda el programa")
     parser.add_argument("--uninstall", action="store_true", help="quita el programa, no las notas")
     args = parser.parse_args()
+    if bool(args.vault) + bool(args.inside) + args.no_notes > 1 or (args.no_notes and args.folder):
+        parser.error("elige solo un lugar para las notas")
 
     registration = os.path.join(args.browser_dir, "NativeMessagingHosts", HOST_NAME + ".json")
     if args.uninstall:
@@ -224,48 +359,52 @@ def main():
         remove_programs(args.app_dir)
         if os.path.isdir(args.app_dir) and not os.listdir(args.app_dir):
             os.rmdir(args.app_dir)
-        print("Programa local quitado. Tus notas siguen en la bóveda.")
+        print("Programa local quitado. Tus notas siguen donde estaban.")
         return
 
     if not os.path.isdir(args.browser_dir):
         sys.exit("No se encontró Google Chrome en: " + args.browser_dir)
-    folder = None if args.vault or args.folder else saved_folder(args.app_dir)
-    if folder:
-        print("Tus notas están en: " + folder)
-        if input("Pulsa Enter para seguir ahí, o escribe n para elegir otra: ").strip():
-            folder = None
-    if not folder:
-        vault = args.vault or ask("Arrastra aquí la carpeta de tu bóveda de Obsidian y pulsa Enter: ")
-        inside = args.folder or ask("Carpeta para las notas dentro de la bóveda [Pestañas]: ", "Pestañas")
-        folder = notes_folder(vault, inside)
+    before, usable = saved_choice(args.app_dir)
+    place, folder = choose(args, before, usable)
+    if folder is None:
+        # Remembered, in case the same notes are used again.
+        kept, unnamed = (before["folder"], before["unnamed"]) if before else (None, "")
+    else:
+        again = bool(before and before["folder"]) and (before["folder"] == folder or same(folder, before["folder"]))
+        # Written in another way it is still the same one, and so is the program.
+        folder = before["folder"] if again else folder
+        kept, unnamed = folder, before["unnamed"] if again else ""
     origin = "chrome-extension://%s/" % extension_id()
 
     app_dir = os.path.abspath(args.app_dir)
     os.makedirs(app_dir, mode=0o700, exist_ok=True)
     os.makedirs(os.path.dirname(registration), exist_ok=True)
-    program = build(app_dir, program_source(folder, extension_id()))
+    program = build(app_dir, program_source(folder, extension_id(), place, unnamed if folder else ""))
     manifest = {
         "name": HOST_NAME,
-        "description": "Writes the Pestañas notes into one Obsidian folder",
+        "description": "Keeps the notes of Pestañas and reads the memory of the Mac",
         "path": program,
         "type": "stdio",
         "allowed_origins": [origin],
     }
     write_atomic(registration, json.dumps(manifest, indent=2).encode("utf-8"), 0o644)
-    # Only the installer reads it, to offer the same folder next time. Version 1.1 did too:
+    # Only the installer reads it, to offer the same choice next time. Version 1.1 did too:
     # until here, a failure leaves it working.
     write_atomic(os.path.join(app_dir, "config.json"),
-                 json.dumps({"folder": folder}, ensure_ascii=False, indent=2).encode("utf-8"), 0o600)
+                 json.dumps({"place": place, "folder": kept, "unnamed": unnamed}, ensure_ascii=False, indent=2).encode("utf-8"), 0o600)
     remove_programs(app_dir, keep=os.path.dirname(program))
 
-    print("Comprobando la carpeta. Si macOS pregunta por «%s», pulsa Permitir." % PROGRAM, flush=True)
+    tell_change(before, folder)
+    if folder:
+        print("Comprobando la carpeta. Si macOS pregunta por «%s», pulsa Permitir." % PROGRAM, flush=True)
     error = check(program, origin)
     if error == "no_access":
         sys.exit("macOS no dio permiso a «%s». Abre Ajustes del Sistema > Privacidad y seguridad > "
                  "Archivos y carpetas, actívalo ahí y vuelve a abrir este instalador." % PROGRAM)
     if error:
-        sys.exit("El programa quedó instalado, pero no pudo usar la carpeta (%s)." % error)
-    print("Listo. Las notas quedarán en: " + folder)
+        sys.exit("El programa quedó instalado, pero no %s (%s)."
+                 % ("pudo usar la carpeta" if folder else "respondió bien", error))
+    print("Listo. " + ("Las notas quedarán en: " + folder if folder else "No se guardan notas: solo se vigila la memoria."))
     print("En la extensión, abre Ajustes y pulsa Comprobar ahora.")
 
 

@@ -11,6 +11,7 @@ Rules enforced here, regardless of what the extension sends:
 import ctypes
 import errno
 import fcntl
+import hashlib
 import os
 import re
 import secrets
@@ -205,6 +206,8 @@ def merge(texts, items, remove):
     between the two writes can duplicate a block but never lose it.
     """
     lines = {name: None if text is None else text.split("\n") for name, text in texts.items()}
+    # A note that is not there deleted nothing, also after its first line is written.
+    present = {name for name, text in texts.items() if text is not None}
     nothing = {"done": False, "archived": False}
 
     def find(ident):
@@ -239,7 +242,7 @@ def merge(texts, items, remove):
 
         if not where:
             home = ARCHIVE if base["archived"] else TASKS
-            if item.get("lookup") is True or (item.get("base") and lines[home] is not None):
+            if item.get("lookup") is True or (item.get("base") and home in present):
                 results.append({"id": ident, "status": "deleted"})
                 continue
             target = ARCHIVE if want["archived"] else TASKS
@@ -285,6 +288,10 @@ def _rename(dir_fd, source, target, flags):
         raise OSError(code, os.strerror(code), target)
 
 
+def name_of(info):
+    return hashlib.sha256(b"%d %d" % (info.st_ino, int(info.st_birthtime))).hexdigest()[:16]
+
+
 class Folder:
     """The only directory this program works in, locked while it is open."""
 
@@ -324,6 +331,10 @@ class Folder:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
+
+    def name(self):
+        """Names this very folder: the same after moving it, another if it is made again."""
+        return name_of(os.fstat(self.fd))
 
     def read(self, name, settle=True):
         """Bytes of a note, or None if it does not exist."""
@@ -447,19 +458,27 @@ def encode(texts):
 def sync(path, raw_items, quiet_seconds=1.0):
     items = parse_items(raw_items)
     with Folder(path, quiet_seconds) as folder:
-        for _ in range(ATTEMPTS):
-            before = {name: folder.read(name) for name in (TASKS, ARCHIVE)}
-            texts = {name: decode(name, data) for name, data in before.items()}
-            # Copy moved blocks first and drop the originals afterwards.
-            copied, _results = merge(texts, items, remove=False)
-            final, results = merge(copied, items, remove=True)
-            try:
-                for step in (encode(copied), encode(final)):
-                    for name, data in step.items():
-                        if data != before[name]:
-                            folder.write(name, before[name], data)
-                            before[name] = data
-                return results
-            except Conflict:
-                continue
+        return sync_open(folder, items)[0]
+
+
+def sync_open(folder, items):
+    """Returns the results and the notes that were not there."""
+    missing = None
+    for _ in range(ATTEMPTS):
+        before = {name: folder.read(name) for name in (TASKS, ARCHIVE)}
+        if missing is None:
+            missing = [name for name, data in before.items() if data is None]
+        texts = {name: decode(name, data) for name, data in before.items()}
+        # Copy moved blocks first and drop the originals afterwards.
+        copied, _results = merge(texts, items, remove=False)
+        final, results = merge(copied, items, remove=True)
+        try:
+            for step in (encode(copied), encode(final)):
+                for name, data in step.items():
+                    if data != before[name]:
+                        folder.write(name, before[name], data)
+                        before[name] = data
+            return results, missing
+        except Conflict:
+            continue
     raise NoteError("busy")

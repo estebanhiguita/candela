@@ -38,8 +38,18 @@ const claim = (token) => navigator.locks.request('undo', async () => {
 
 /** Put the state back as it was. Exported for the tests. */
 export function takeBack(state, record, openIds, stay = new Set()) {
-  for (const [id, { before, after }] of Object.entries(record.items ?? {})) {
+  // Any setting changed since is a newer decision.
+  const { before: old = {}, after: set = {} } = record.settings ?? {};
+  for (const name of Object.keys(old)) {
+    if (JSON.stringify(state.settings[name]) === JSON.stringify(set[name])) state.settings[name] = old[name];
+  }
+  for (const [id, { before, after, recovered }] of Object.entries(record.items ?? {})) {
     const item = state.items[id];
+    // It came from a file like this: nobody deleted its line meanwhile.
+    if (recovered && item?.gone) {
+      delete state.items[id];
+      continue;
+    }
     // A line deleted by hand meanwhile is a newer decision.
     if (!item || item.gone) continue;
     if (before) {

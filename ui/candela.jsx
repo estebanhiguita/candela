@@ -2,7 +2,7 @@
 // how she looks, where she stands and when it is her turn to speak.
 import { createContext } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { alarm, answer, changeCandela, emptyCandela, obsidian, remark, told, TOUR, wasTold } from '../extension/lib/candela.js';
+import { alarm, answer, changeCandela, emptyCandela, remark, told, TOUR, wasTold } from '../extension/lib/candela.js';
 import { Button, Lamp, useMedia } from './kit.jsx';
 
 /** Null when she was removed: then the plain lamp stays where it was. */
@@ -108,7 +108,7 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
   const warning = awake ? alarm(context) : null;
   // A problem that goes on is not silenced by a message: the screen shows that one.
   // About to be told: its notice is not drawn meanwhile.
-  const coming = awake && comment === null && !talk && !news && !busy && !warning && remark(context) === obsidian;
+  const coming = awake && comment === null && !talk && !news && !busy && !warning && remark(context)?.key === 'obsidian';
   const matter = warning?.key ?? (comment === 'obsidian' || coming ? 'obsidian' : news);
   const tells = awake && seen !== false && handed?.matter !== matter;
   const tellsNews = tells && Boolean(news) && talk?.over !== news && !warning && comment !== 'obsidian';

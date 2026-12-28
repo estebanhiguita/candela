@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  act, applyNote, archiveIgnored, dayOf, emptyState, openToday, pickDaily, returnsOn, saveCandidate, toMessage, toSync, waitingForNote, week,
+  act, applyNote, archiveIgnored, dayOf, emptyState, hostFails, openToday, pickDaily, placeOf, returnsOn, saveCandidate, startNotes, toMessage, toSync, waitingForNote, week,
 } from '../extension/lib/items.js';
 import { combine } from '../extension/lib/probe.js';
 import { DAY, DEFAULT_SETTINGS, exclusion, isSensitive, normalizeSite } from '../extension/lib/rules.js';
@@ -329,4 +329,33 @@ test('the last seven days', () => {
   assert.deepEqual(week(state, NOW), { closed: 1, done: 1, minutes: 5 });
   act(state, a.id, 'done', NOW - 8 * DAY);
   assert.equal(week(state, NOW).done, 1);
+});
+
+test('where the notes are, also for who comes from an earlier version', () => {
+  const state = emptyState();
+  assert.equal(placeOf(state), '');
+  for (const [host, place] of [[{ ok: true, error: '' }, 'obsidian'], [{ ok: false, error: 'no_access' }, 'obsidian'], [{ ok: false, error: 'not_installed' }, ''], [{ ok: false, error: 'not_installed', place: 'folder' }, 'folder']]) {
+    assert.equal(placeOf({ ...state, host }), place);
+  }
+  state.items.a = { base: { done: false, archived: false }, done: true, archived: false };
+  state.host = { ok: false, error: 'not_installed' };
+  assert.equal(placeOf(state), 'obsidian');
+  assert.ok(hostFails(state) && waitingForNote(state) === 1);
+  state.host = { ok: true, error: '', place: 'none' };
+  assert.ok(!hostFails(state) && waitingForNote(state) === 0, 'keeping no notes is not a failure');
+  assert.ok(!hostFails({ ...state, host: { ok: false, error: 'not_installed', place: 'none' } }));
+});
+
+test('other notes start again without taking anything as deleted', () => {
+  const state = emptyState();
+  const base = { done: false, archived: false };
+  state.items = { a: { base }, b: { base, gone: true } };
+  startNotes(state, 'otras');
+  assert.deepEqual([state.items.a.base, state.items.b.base, state.host.notes], [null, base, 'otras']);
+  // Going back, what was known of them holds again.
+  state.items.a.base = { done: true, archived: true };
+  startNotes(state, 'nuevas');
+  assert.equal(state.items.a.base, null);
+  startNotes(state, 'otras');
+  assert.deepEqual(state.items.a.base, { done: true, archived: true });
 });

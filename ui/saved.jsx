@@ -7,7 +7,7 @@ import { Button, Choice, effort, KIND, longDate, moveRow, plural, postponed, sha
 
 const REASON = {
   ignored: 'Archivada tras 30 días sin atenderla.', released: 'La archivaste.',
-  deleted: 'La borraste de la nota.', moved: 'La moviste en Obsidian.',
+  deleted: 'La borraste de la nota.', moved: 'La moviste en tus notas.',
 };
 const STATES = {
   pendientes: isPending,

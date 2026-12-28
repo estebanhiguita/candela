@@ -254,6 +254,22 @@ try {
       await keep(`guardadas${at}`);
       await open('ajustes', size);
       await keep(`ajustes${at}`);
+      for (const [name, state, memory] of [
+        ['carpeta', { ok: true, error: '', place: 'folder' }], ['solo-memoria', { ok: true, error: '', place: 'none' }],
+        ['sin-programa', { ok: false, error: 'not_installed' }, 'not_installed'],
+      ]) {
+        await open('ajustes', { ...size, host: state, memory, fresh: true });
+        await keep(`ajustes-${name}${at}`);
+      }
+      const copy = { app: 'pestanas-chrome', format: 1, made: '2026-05-04T15:00:00Z', settings: { staleDays: 5, sensitive: ['consultorio.example'] }, pages: [
+        ...[1, 2, 3].map((n) => ({ id: `pst-copia0000000000${n}`, url: `https://copia.example/${n}`, title: `Página ${n}`, kind: 'leer' })),
+        { id: 'pst-copia00000000004', url: PAGES[1][1], title: PAGES[1][2], kind: 'leer' }, { id: 'rota' }] };
+      await page.locator('input[type=file]').setInputFiles({ name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(copy)) });
+      await page.getByText('Copia del 4 de mayo').or(page.getByText('de mayo de 2026')).first().waitFor();
+      await page.getByRole('heading', { name: 'Copia de lo guardado' }).evaluate((el) => { el.scrollIntoView(); scrollBy(0, -30); });
+      await keep(`ajustes-copia${at}`);
+      await open('ajustes', { ...size, host: { ok: false, error: 'no_access', place: 'folder' } });
+      await check(`ajustes-carpeta-aviso${at}`);
       await open('hoy', { ...size, night: true });
       await keep(`vacio${at}`);
       for (const [view, n] of [['cerrar', 1], ['hoy', 1], ['guardadas', 2], ['memoria', 3]]) {

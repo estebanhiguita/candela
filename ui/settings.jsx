@@ -1,14 +1,21 @@
 import { useState } from 'preact/hooks';
-import { hostFails, waitingForNote } from '../extension/lib/items.js';
+import { hostFails, placeOf, waitingForNote } from '../extension/lib/items.js';
 import { Candela } from './candela.jsx';
+import { Copy } from './copy.jsx';
 import { HostProblem } from './host.jsx';
 import { Button, plural } from './kit.jsx';
 import { MemoryLine } from './memory.jsx';
 
+const INSTALL = 'abre native/install.command, en la carpeta donde guardaste Pestañas';
+const NOTES = {
+  obsidian: 'Conectado: las tareas se escriben en tu bóveda.',
+  folder: 'Conectadas: se escriben en la carpeta que elegiste, en Tareas.md y Archivo.md.',
+  none: `Elegiste no guardar notas: todo queda aquí, en Chrome. El programa local solo mira la memoria del Mac. Si cambias de idea, ${INSTALL}.`,
+};
 const IDLE = {
   not_checked: 'Todavía no se ha comprobado la conexión.',
-  not_installed: 'Sin conectar. Si usas Obsidian, abre native/install.command, en la carpeta donde guardaste Pestañas. Mientras tanto, todo se guarda aquí.',
-  timeout: 'La bóveda tardó demasiado en responder. Se intentará de nuevo.',
+  not_installed: `Todo se guarda aquí, en Chrome. Si además quieres tus páginas en una nota, en Obsidian o en cualquier carpeta, ${INSTALL}.`,
+  timeout: 'La carpeta de las notas tardó demasiado en responder. Se intentará de nuevo.',
   icloud_pending: 'iCloud todavía no ha descargado la nota. Se intentará de nuevo.',
   busy: 'La nota se está editando. Se intentará de nuevo.',
 };
@@ -21,7 +28,8 @@ export function Settings({ state, ask, say, sync, ready, notice, memory, go, her
     const { type, checked, value } = event.currentTarget;
     setForm({ ...values, [name]: type === 'checkbox' ? checked : value });
   };
-  const waiting = waitingForNote(state);
+  const place = placeOf(state);
+  const waiting = place ? waitingForNote(state) : 0;
   const save = async (event) => {
     event.preventDefault();
     const reply = await ask({ type: 'settings', settings: {
@@ -38,17 +46,18 @@ export function Settings({ state, ask, say, sync, ready, notice, memory, go, her
       <div class="say">
         <h1>Ajustes</h1>
         <section class="field">
-          <h2>Obsidian</h2>
+          <h2>{place === 'obsidian' ? 'Obsidian' : 'Tus notas'}</h2>
           <div>
             {hostFails(state) ? <HostProblem state={state} sync={sync} /> : (
               <>
-                <p>{IDLE[host.error] ?? 'Conectado: las tareas se escriben en tu bóveda.'}</p>
+                <p>{host.ok || (place === 'none' && host.error !== 'not_installed') ? NOTES[place] : IDLE[host.error]}</p>
                 {waiting > 0 && <p>{plural(waiting, 'cambio espera', 'cambios esperan')} para escribirse en la nota.</p>}
                 <Button onPress={sync}>Comprobar ahora</Button>
               </>
             )}
           </div>
         </section>
+        <Copy state={state} ask={ask} say={say} dirty={form !== null} />
         <section class="field">
           <h2>Memoria del Mac</h2>
           <div>

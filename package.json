@@ -1,13 +1,13 @@
 {
   "name": "pestanas-chrome",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "node ui/build.js",
     "test": "node --test tests/*.test.js && /usr/bin/python3 -B tests/test_native.py",
-    "test:browser": "node ui/build.js --check && node tests/browser.js && node tests/memory.js && node tests/visit.js && node tests/save.js && node tests/candela.js",
+    "test:browser": "node ui/build.js --check && node tests/browser.js && node tests/memory.js && node tests/visit.js && node tests/save.js && node tests/candela.js && node tests/notes.js",
     "screens": "node tests/screens.js"
   },
   "devDependencies": {

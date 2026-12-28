@@ -10,7 +10,7 @@ const STATE = { calm: 'Tu Mac va tranquilo', tight: 'Tu Mac va justo de memoria'
 const INSTALL = 'Abre native/install.command, en la carpeta de Pestañas';
 const PROBLEM = {
   off: ['La memoria no se está vigilando', 'Lo apagaste en Ajustes. Aun así puedes dormir pestañas desde aquí.'],
-  not_installed: ['Falta el programa local', `La memoria del Mac solo se puede leer con él. ${INSTALL}.`],
+  not_installed: ['Falta el programa local', `La memoria del Mac solo se puede leer con él. ${INSTALL}. No hace falta que guardes notas.`],
   old_program: ['El programa local es de una versión anterior', `Todavía no sabe leer la memoria del Mac. ${INSTALL}, y se actualiza solo.`],
 };
 const OTHER = ['No se pudo leer la memoria', 'El programa local no respondió bien. Se intentará de nuevo.'];

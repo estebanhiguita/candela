@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { activate, availability, canActivate, isReady, summarizePending } from '../extension/lib/ai.js';
-import { hostFails, openToday, UNDO_TIME } from '../extension/lib/items.js';
+import { hostFails, openToday, placeOf, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
 import { emptyMemory, LASTING } from '../extension/lib/memory.js';
 import { loadCandela, suggested } from '../extension/lib/candela.js';
@@ -190,13 +190,21 @@ function App({ first, firstMemory, firstCandela }) {
     if (closed) parts.push(`${plural(closed, 'pestaña guardada y cerrada', 'pestañas guardadas y cerradas')}.`);
     if (kept) parts.push(`${plural(kept, 'sigue abierta porque cambió', 'siguen abiertas porque cambiaron')}.`);
     if (handled) parts.push(`${plural(handled, 'ya se había atendido', 'ya se habían atendido')} en otra ventana.`);
-    if (closed && hostFails(await load())) parts.push('Aún no llegan a Obsidian.');
+    if (closed && hostFails(await load())) parts.push(`Aún no llegan a ${placeOf(await load()) === 'obsidian' ? 'Obsidian' : 'tus notas'}.`);
     say(parts.join(' ') || 'Todas siguen abiertas.', token, undefined, closed && !kept ? 'glad' : 'calm');
     summarize();
   };
   const sync = async () => {
     const reply = await ask({ type: 'sync' });
-    if (reply) say(reply.value ? 'Obsidian está conectado.' : 'Obsidian sigue sin recibir tus páginas.', null, undefined, reply.value ? 'glad' : 'worry');
+    if (!reply) return;
+    const now = await load();
+    const place = placeOf(now);
+    const ours = place === 'obsidian' ? ['Obsidian está conectado.', 'Obsidian sigue sin recibir tus páginas.'] : ['Tus notas están conectadas.', 'Tus notas siguen sin recibir tus páginas.'];
+    if (place === 'none' && reply.value) say('El programa local responde. No guarda notas, como elegiste.');
+    else if (reply.value) say(ours[0]);
+    else if (place === 'none' && now.host.error !== 'not_installed') say('El programa local no respondió bien. Lo guardado sigue aquí.', null, undefined, 'worry');
+    else if (now.host.error === 'not_installed' && !hostFails(now)) say('El programa local no está instalado. Lo guardado sigue aquí.', null, undefined, 'calm');
+    else say(ours[1], null, undefined, 'worry');
   };
   const startAi = async () => {
     // Called before anything else, while the click still counts.
@@ -288,7 +296,7 @@ function App({ first, firstMemory, firstCandela }) {
           {ROUTES.map((name) => (
             <a key={name} href={`#${name}`} aria-current={route === name ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(name); }}>
               {NAMES[name]}{counts[name] > 0 && <span class="count">{counts[name]}</span>}
-              {name === 'ajustes' && !state.host.ok && state.host.error !== 'not_checked' && <span class="dot"><span class="sr">, Obsidian sin conectar</span></span>}
+              {name === 'ajustes' && hostFails(state) && <span class="dot"><span class="sr">, {placeOf(state) === 'obsidian' ? 'Obsidian' : 'notas'} sin conectar</span></span>}
             </a>
           ))}
         </nav>

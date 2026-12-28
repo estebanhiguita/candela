@@ -2,8 +2,9 @@
 
 A personal Chrome extension for people who leave tabs open "to read later". It
 collects the ones you have not looked at for three days, summarizes them on your
-Mac, closes them when you say so, and proposes up to three each morning. Tasks
-are kept in an Obsidian note. It also notices when the Mac runs short of memory
+Mac, closes them when you say so, and proposes up to three each morning. If you
+want, they are also kept as tasks in a plain text note, in Obsidian or in any
+folder. It also notices when the Mac runs short of memory
 and puts forgotten tabs to sleep before it stalls. Any tab can also be saved at once,
 from its right-click menu or from the icon. Candela, the bedside lamp, helps with a few
 words and can be turned off. The interface and the notes are in Spanish.
@@ -46,23 +47,50 @@ that, the same is done from the popup. There is no build step.
 2. Open `chrome://extensions`, turn on **Developer mode**, choose **Load
    unpacked** and select the `extension` folder. Repeat in each Chrome profile
    where you want it.
-3. Optional, for Obsidian and for watching the memory: double-click `native/install.command`. It asks for
-   your vault and for a folder inside it, such as `Pestañas` or
-   `Personal/Pestañas`. The parent folder must exist. It needs Apple's command
-   line tools (`xcode-select --install`). If the vault is in iCloud, Documents or
-   Desktop, macOS asks whether **Pestanas** may use it: press **Allow**.
+3. Optional: double-click `native/install.command` to keep your pages in a note
+   too, and to watch the memory. It asks where to keep the notes:
+   - **In Obsidian:** choose your vault and a folder inside it, such as `Pestañas`
+     or `Personal/Pestañas`.
+   - **In another folder:** for example `Pestañas` inside Documents. The notes are
+     the same two files, `Tareas.md` and `Archivo.md`, which any text editor opens.
+   - **Nowhere:** only to watch the memory of the Mac.
+
+   It needs Apple's command line tools (`xcode-select --install`). If the folder is
+   in iCloud, Documents or Desktop, macOS asks whether **Pestanas** may use it:
+   press **Allow**.
 4. In the extension, open **Ajustes** and press **Comprobar ahora**.
 5. If **Activar resúmenes** appears, press it once. Chrome then downloads its
    model.
 
-Without step 3 everything else works: what should be written waits, and tabs can
-still be put to sleep by hand, but the memory is not watched. If the
-notes stop reaching Obsidian, every section says so and what to do.
+### Without Obsidian
 
-To update, replace the files, reload the extension and run the installer again;
-it offers the same folder. macOS may ask once more, because the permission belongs
-to the exact program that you allowed. To remove the local program, run `native/install.command --uninstall`; the notes
-stay. Removing the extension from Chrome deletes what it stored, but not the notes.
+Obsidian is not needed for anything. Without step 3 your pages are kept in the
+extension, and tabs can be put to sleep by hand, but the memory is not watched. With
+the program and no notes, the memory is watched too. In both cases removing the
+extension from Chrome deletes what it stored, so keep a copy now and then:
+
+- **Ajustes > Descargar una copia** saves a file with everything: titles, addresses,
+  summaries, decisions and your settings. It goes to your downloads folder, in the
+  clear: whoever opens it can read it.
+- **Ajustes > Recuperar una copia** says what a file would add before adding it, and
+  can be undone for 20 seconds. What you already have stays as it is and is not
+  repeated. Private sites are added to your list, never removed. Recovered pages
+  are also written to your notes, if you keep them.
+
+### Updating and removing
+
+To update, replace the files, reload the extension and run the installer again if you
+use it; Enter keeps your choice and `n` changes it. macOS may ask once more, because the
+permission belongs to the exact program that you allowed.
+
+When you choose another folder, the old notes stay where they are and nothing is
+deleted. Your saved pages are written in the new folder; what you added by hand to the old
+notes is not copied. Going back to an earlier folder joins its notes again. The installer refuses the home folder itself, those of macOS,
+`~/Library` except iCloud Drive and other synced folders, hidden ones, links, and those
+that belong to somebody else or that others can change.
+
+If notes that you use stop being written, every section says so and what to do. To remove the
+local program, run `native/install.command --uninstall`; the notes stay.
 
 ## How it behaves
 
@@ -99,8 +127,8 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
 - **Undo:** a tab returns to its group only if the group still exists. closing and every decision can be taken back for 20 seconds. Undoing a
   close opens the same tabs again. New pages wait that long before they are
   written to the note.
-- **Notes:** `Tareas.md` has one checkbox per page and `Archivo.md` holds the
-  archived ones. Ticking a box in Obsidian marks the page as done; deleting its
+- **Notes, if you keep them:** `Tareas.md` has one checkbox per page and `Archivo.md` holds the
+  archived ones. Ticking a box there marks the page as done; deleting its
   line archives it in the extension. Your edits are kept: only the checkbox mark
   changes, or the whole block moves to the other note. Keep the `^pst-…` code at
   the end of a line, which is what links it to the extension. The note is read
@@ -147,7 +175,7 @@ also somewhere on the screen. There is no AI model behind her: her sentences are
 
 - **What she tells:** how long today's pages take, which site has most forgotten
   tabs, what has waited longest, how the memory is, and the result of what you do,
-  with **Deshacer**. The notices about the memory and about Obsidian are hers while she is
+  with **Deshacer**. The notices about the memory and about the notes are hers while she is
   awake and on screen; otherwise the screen shows them, never both.
 - **Once:** each remark is made once a day. She makes no sound and never takes the focus.
 - **Touch her** for a short list of questions about the section, with written answers.
@@ -175,7 +203,7 @@ and `/` searches. The address of a book comes right after it with `Tab`, and
 | `storage` | To keep saved pages and settings in this Chrome profile. |
 | `alarms` | To check every half hour and once each morning, and the memory every few minutes. |
 | `contextMenus` | To add the two actions to the right-click menu of a tab. Chrome shows no warning for it. |
-| `nativeMessaging` | To talk to the optional local program that writes the notes and reads the memory of the Mac. |
+| `nativeMessaging` | To talk to the optional local program that reads the memory of the Mac and, if you want, writes the notes. |
 
 It does not ask for history, bookmarks, downloads or notifications.
 
@@ -191,14 +219,17 @@ It does not ask for history, bookmarks, downloads or notifications.
   tab is open, because it could not be read once unloaded. It is deleted about a
   day after the tab closes, or when its summary is ready if you had already saved it.
   A page saved from the menu waits for its summary until the extension is next open.
-- If your vault is in iCloud or another sync service, that service receives the
+- If your notes are in iCloud or another sync service, that service receives the
   notes, with titles, addresses and summaries.
 - To undo a close, the exact addresses of those tabs are kept in memory for about
   20 seconds. They are never written to disk.
 - Obvious session tokens are removed from saved addresses. An unusual one may
   remain.
+- A copy is only made when you ask for it, and leaves out the text of the pages. A file
+  that you recover is checked value by value, and can neither replace a page nor
+  open anything.
 - The local program opens no ports, only answers this extension, and only uses
-  the two notes in the chosen folder. The other thing it does is to read four numbers
+  the two notes in the chosen folder, if any. The other thing it does is to read four numbers
   about memory from macOS. It is built on your Mac, in
   `~/Library/Application Support/Pestanas Chrome`.
 - macOS never asks about Apple's own Python, it just refuses iCloud folders. So
@@ -223,7 +254,7 @@ and marked "Sin resumen".
 npm test                # rules, note writer and local program
 npm install             # for the interface and the browser tests
 npm run build           # rebuilds extension/ui/dashboard.js after editing ui/
-npm run test:browser    # separate Chromium, temporary profile and vault, invented memory readings
+npm run test:browser    # separate Chromium, temporary profile and folders, invented memory readings
 npm run screens         # pictures, plus contrast, overflow and style checks; add -- --gif
 node ui/icons.js        # redraws the icons from docs/icon.svg
 ```

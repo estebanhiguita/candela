@@ -112,6 +112,10 @@ class SyncTest(NotesCase):
         self.assertEqual(self.sync(item(base=OPEN))[0]["status"], "ok")
         self.assertIn(ident(1), self.text())
 
+    def test_missing_note_is_recreated_whole(self):
+        self.assertEqual({r["status"] for r in self.sync(*[item(n, base=OPEN) for n in range(1, 6)])}, {"ok"})
+        self.assertEqual(len(ns.index(self.text().split("\n"))), 5)
+
     def test_archive_moves_the_edited_block_and_back(self):
         self.sync(item(1), item(2))
         self.put(self.text().replace("^" + ident(1) + "\n", "^" + ident(1) + "\n\t- idea mía\n"))
@@ -316,6 +320,11 @@ class ConcurrencyTest(NotesCase):
         self.assertEqual(len(ns.index(self.text().split("\n"))), 30)
 
 
+def frame(message):
+    data = json.dumps(message).encode()
+    return struct.pack("=I", len(data)) + data
+
+
 class HostTest(NotesCase):
     def setUp(self):
         super().setUp()
@@ -324,15 +333,35 @@ class HostTest(NotesCase):
         self.app = os.path.join(self.vault, "app dir")
         os.mkdir(self.browser)
         self.install("--vault", self.vault, "--folder", "Pestañas")
-        with open(os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")) as handle:
-            self.manifest = json.load(handle)
 
-    def install(self, *args, ok=True, typed=""):
+    def install(self, *args, ok=True, typed="", native=NATIVE, home=None):
         run = subprocess.run(
-            [os.path.join(NATIVE, "install.command"), "--browser-dir", self.browser,
-             "--app-dir", self.app, *args], capture_output=True, text=True, input=typed)
+            [os.path.join(native, "install.command"), "--browser-dir", self.browser,
+             "--app-dir", self.app, *args], capture_output=True, text=True, input=typed,
+            env={**os.environ, "HOME": home or os.environ["HOME"]})
         self.assertEqual(run.returncode == 0, ok, run.stderr)
+        registration = os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")
+        if os.path.exists(registration):
+            with open(registration) as handle:
+                self.manifest = json.load(handle)
         return run
+
+    def old_version(self, commit):
+        old = os.path.join(self.vault, "old-" + commit)
+        os.makedirs(os.path.join(old, "native"))
+        os.makedirs(os.path.join(old, "extension"))
+        names = ["native/host.py", "native/install.py", "native/install.command", "native/launcher.c",
+                 "native/note_store.py", "extension/manifest.json"]
+        if commit != "7fdbf87":
+            names.append("native/mac_memory.py")
+        for name in names:
+            shown = subprocess.run(["git", "-C", ROOT, "show", commit + ":" + name], capture_output=True)
+            if shown.returncode:
+                self.skipTest("version %s is not in this copy" % commit)
+            with open(os.path.join(old, name), "wb") as handle:
+                handle.write(shown.stdout)
+            os.chmod(os.path.join(old, name), 0o755)
+        return os.path.join(old, "native")
 
     def call(self, message, origin=None, raw=None):
         data = raw if raw is not None else json.dumps(message).encode()
@@ -341,7 +370,10 @@ class HostTest(NotesCase):
                              input=framed, capture_output=True)
         self.assertEqual(struct.unpack("=I", run.stdout[:4])[0], len(run.stdout) - 4)
         self.assertEqual(run.stderr, b"")
-        return json.loads(run.stdout[4:])
+        reply = json.loads(run.stdout[4:])
+        self.notes, self.place = reply.pop("notes", None), reply.pop("place")
+        self.unnamed, self.missing = reply.pop("unnamed", None), reply.pop("missing", None)
+        return reply
 
     def test_round_trip(self):
         self.assertEqual(self.call({"protocol": 1, "type": "ping"}), {"ok": True})
@@ -369,29 +401,14 @@ class HostTest(NotesCase):
                 mac_memory.read()
 
     def test_version_1_3_is_upgraded_in_place(self):
-        old = os.path.join(self.vault, "old")
-        os.makedirs(os.path.join(old, "native"))
-        os.makedirs(os.path.join(old, "extension"))
-        for name in ("native/host.py", "native/install.py", "native/install.command", "native/launcher.c",
-                     "native/note_store.py", "extension/manifest.json"):
-            shown = subprocess.run(["git", "-C", ROOT, "show", "7fdbf87:" + name], capture_output=True)
-            if shown.returncode:
-                self.skipTest("version 1.3.0 is not in this copy")
-            with open(os.path.join(old, name), "wb") as handle:
-                handle.write(shown.stdout)
-            os.chmod(os.path.join(old, name), 0o755)
+        old = self.old_version("7fdbf87")
         self.install("--uninstall")
-        subprocess.run([os.path.join(old, "native", "install.command"), "--browser-dir", self.browser, "--app-dir", self.app,
-                        "--vault", self.vault, "--folder", "Pestañas"], check=True, capture_output=True)
-        registration = os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")
-        with open(registration) as handle:
-            self.manifest = json.load(handle)
+        self.install("--vault", self.vault, "--folder", "Pestañas", native=old)
         before = self.manifest["path"]
-        self.call({"protocol": 1, "type": "sync", "items": [item()]})
-        self.assertEqual(self.call({"protocol": 1, "type": "memory"})["error"], "bad_request")
+        run = subprocess.run([before, self.manifest["allowed_origins"][0]], input=frame(
+            {"protocol": 1, "type": "sync", "items": [item()]}), capture_output=True)
+        self.assertTrue(json.loads(run.stdout[4:])["ok"])
         self.assertIn("Listo", self.install(typed="\n").stdout)
-        with open(registration) as handle:
-            self.manifest = json.load(handle)
         self.assertNotEqual(self.manifest["path"], before)
         self.assertFalse(os.path.exists(before))
         self.assertTrue(self.call({"protocol": 1, "type": "memory"})["ok"])
@@ -484,8 +501,6 @@ class HostTest(NotesCase):
         self.assertFalse(os.path.exists(old))
         self.assertEqual(len(os.listdir(self.app)), 2)
         self.folder = os.path.join(self.vault, "Otra")
-        with open(os.path.join(self.browser, "NativeMessagingHosts", "dev.pestanas.notes.json")) as handle:
-            self.manifest = json.load(handle)
         self.assertTrue(self.call({"protocol": 1, "type": "sync", "items": [item()]})["ok"])
         self.assertIn(ident(1), self.text())
 
@@ -498,6 +513,183 @@ class HostTest(NotesCase):
     def test_installer_rejects_folders_outside_the_vault(self):
         self.install("--vault", self.vault, "--folder", "../x", ok=False)
         self.install("--vault", self.browser, "--folder", "x", ok=False)
+
+    # --- Without Obsidian -------------------------------------------------------
+
+    def home(self):
+        home = os.path.join(self.vault, "casa")
+        for name in ("Documents", "Library/Mobile Documents/com~apple~CloudDocs", "Library/Preferences"):
+            os.makedirs(os.path.join(home, name))
+        return home
+
+    def test_updating_from_1_4_to_1_7_changes_nothing_in_obsidian(self):
+        for commit in ("00fb247", "b0a4036"):  # Nothing changed here in between.
+            old = self.old_version(commit)
+            self.install("--uninstall")
+            self.install("--vault", self.vault, "--folder", "Pestañas", native=old)
+            subprocess.run([self.manifest["path"], self.manifest["allowed_origins"][0]], check=True, capture_output=True,
+                           input=frame({"protocol": 1, "type": "sync", "items": [item(1), item(2)]}))
+            # The owner's changes, still unseen by the extension.
+            self.put(self.text().replace("- [ ] Leer", "- [x] Leer", 1) + "\nNota mía\n")
+            before = self.text()
+            if commit == "b0a4036":
+                # Made again before the extension knows its name: they are other notes.
+                self.install(typed="\n")
+                os.rename(self.folder, self.folder + "2")
+                self.call({"protocol": 1, "type": "ping"})
+                self.assertFalse(self.unnamed)
+                os.rmdir(self.folder)
+                os.rename(self.folder + "2", self.folder)
+            shown = self.install(typed="\n").stdout
+            self.assertIn("Tus notas están en: " + self.folder, shown)
+            self.assertNotIn("anteriores", shown)
+            self.assertEqual(self.text(), before)
+            # Also for an extension that has not been reloaded and does not name the notes.
+            results = self.call({"protocol": 1, "type": "sync", "items": [item(1, base=OPEN), item(2, base=OPEN)]})["results"]
+            self.assertEqual([r["done"] for r in results], [True, False])
+            self.assertEqual((self.place, self.unnamed), ("obsidian", True))
+            self.assertEqual(self.text(), before)
+            self.install(typed="\n")
+            self.assertTrue(self.call({"protocol": 1, "type": "sync", "items": [item(1, base=OPEN)]})["ok"])
+            os.remove(self.path())
+
+    def test_any_folder_without_obsidian(self):
+        home = self.home()
+        self.install("--uninstall")
+        shown = self.install(typed="2\n\n\n", home=home).stdout
+        self.folder = os.path.join(home, "Documents", "Pestañas")
+        self.assertIn("Las notas quedarán en: " + self.folder, shown)
+        reply = self.call({"protocol": 1, "type": "sync", "items": [item(1), item(2, archived=True)]})
+        self.assertEqual([r["status"] for r in reply["results"]], ["ok", "ok"])
+        self.assertEqual(self.place, "folder")
+        self.assertIn(ident(1), self.text())
+        self.assertIn(ident(2), self.text(ns.ARCHIVE))
+        self.assertEqual(sorted(os.listdir(self.folder)), [ns.ARCHIVE, ns.TASKS])
+        before = os.stat(self.manifest["path"]).st_mtime_ns
+        self.install(typed="\n", home=home)
+        self.assertEqual(os.stat(self.manifest["path"]).st_mtime_ns, before, "the same program")
+        # The same protections as in a vault.
+        os.remove(self.path())
+        os.symlink("/etc/hosts", self.path())
+        self.assertEqual(self.call({"protocol": 1, "type": "sync", "items": [item()]})["error"], "unsafe_file")
+        self.assertTrue(self.manifest["path"].startswith(self.app))
+
+    def test_only_the_memory(self):
+        self.install("--uninstall")
+        shown = self.install(typed="3\n").stdout
+        self.assertNotIn("Permitir", shown)
+        for kind in ("ping", "sync"):
+            self.assertEqual(self.call({"protocol": 1, "type": kind, "items": [item()]}), {"ok": True, "results": []})
+            self.assertEqual(self.place, "none")
+        self.assertTrue(self.call({"protocol": 1, "type": "memory"})["ok"])
+        self.assertEqual(os.listdir(self.folder), [], "left by the first installation")
+        self.assertIn("solo se vigila", self.install(typed="\n").stdout)
+        self.call({"protocol": 1, "type": "ping"})
+        self.assertEqual(self.place, "none")
+
+    def test_changing_from_one_choice_to_another(self):
+        home = self.home()
+        self.call({"protocol": 1, "type": "sync", "items": [item(1), item(2)]})
+        vault_name, vault_note = self.notes, self.text()
+        vault = self.folder
+
+        shown = self.install(typed="n\n2\n%s\n\n" % os.path.join(home, "Documents"), home=home).stdout
+        self.assertIn("Tus notas anteriores se quedan en: " + vault, shown)
+        self.assertIn("No se borró nada", shown)
+        known = {"protocol": 1, "type": "sync", "items": [item(1, base=OPEN), item(2, base=OPEN)]}
+        # What was known of the other notes must not be read as deleted here.
+        self.assertEqual(self.call({**known, "notes": vault_name})["error"], "other_notes")
+        self.assertEqual(self.call(known)["error"], "other_notes")
+        self.assertEqual(self.call({**known, "notes": ""})["error"], "other_notes")
+        self.assertNotEqual(self.notes, vault_name)
+        folder_name = self.notes
+        self.assertTrue(self.call({"protocol": 1, "type": "sync", "notes": folder_name, "items": [item(1), item(2)]})["ok"])
+        self.folder = os.path.join(home, "Documents", "Pestañas")
+        self.assertIn(ident(2), self.text())
+
+        shown = self.install(typed="n\n3\n", home=home).stdout
+        self.assertIn("Tus notas se quedan en: " + self.folder, shown)
+        self.assertEqual(self.call(known), {"ok": True, "results": []})
+        # Back to the same folder: they are the same notes.
+        self.install("--inside", os.path.join(home, "Documents"), home=home)
+        self.assertEqual(self.call({**known, "notes": folder_name})["results"][0]["status"], "ok")
+        self.assertEqual(self.notes, folder_name)
+
+        self.install(typed="n\n1\n%s\n\n" % self.vault, home=home)
+        self.folder = vault
+        self.assertEqual(self.text(), vault_note)
+        self.call({"protocol": 1, "type": "ping"})
+        self.assertEqual(self.place, "obsidian")
+
+    def test_the_same_folder_is_the_same_notes(self):
+        self.call({"protocol": 1, "type": "ping"})
+        name = self.notes
+        def now():
+            self.call({"protocol": 1, "type": "ping"})
+            return self.notes
+        self.install("--uninstall")
+        self.install("--vault", self.vault, "--folder", "Pestañas")
+        self.assertEqual(now(), name, "installed again")
+        program = self.manifest["path"]
+        for other in ("PESTAÑAS", "Pestan\u0303as"):
+            self.assertNotIn("anterior", self.install("--vault", self.vault, "--folder", other).stdout)
+            self.assertEqual(self.manifest["path"], program)
+        os.rename(self.folder, os.path.join(self.vault, "Movida"))
+        self.assertIn("ya no está", self.install("--vault", self.vault, "--folder", "Movida").stdout)
+        self.assertEqual(now(), name, "moved")
+        os.rmdir(os.path.join(self.vault, "Movida"))
+        self.assertNotEqual(now(), name, "made again")
+
+    def test_unsafe_folders_change_nothing(self):
+        home = self.home()
+        before = self.manifest
+        open(os.path.join(home, "archivo"), "w").close()
+        os.symlink("/private/tmp", os.path.join(home, "enlace"))
+        os.makedirs(os.path.join(home, "abierta"))
+        os.chmod(os.path.join(home, "abierta"), 0o777)
+        os.makedirs(os.path.join(home, "grupo"))
+        os.chmod(os.path.join(home, "grupo"), 0o775)
+        os.chmod(os.path.join(home, "Documents"), 0o700)
+        os.makedirs(os.path.join(home, "Documents", "grupo"))
+        os.chmod(os.path.join(home, "Documents", "grupo"), 0o775)
+        os.makedirs(os.path.join(home, ".oculta"))
+        cloud = os.path.join(home, "Library", "Mobile Documents")
+        for outside, name in (
+            ("/", "Pestañas"), ("/System", "x"), ("/Library", "x"), ("/usr/local", "x"), ("/private/tmp", "x"), ("/Users", "x"),
+            ("/Users/Shared", "x"), ("/Volumes", "x"), ("/Volumes/Macintosh HD", "x"), (os.path.dirname(home), "casa"), (os.path.dirname(home), "CASA"),
+            (os.path.dirname(home), "x"), (home, "Library"), (home, "library"), (os.path.join(home, "Library"), "x"), (os.path.join(home, "LIBRARY"), "x"),
+            (os.path.join(home, "Library", "Preferences"), "x"), (os.path.join(home, "Library"), "Mobile Documents"), (cloud, "x"),
+            (home, "../x"), (home, ".."), (home, "."), (home, "/"), (home, ".oculta"), (os.path.join(home, ".oculta"), "x"), (home, "archivo"),
+            (home, "enlace"), (os.path.join(home, "enlace"), "x"), (os.path.join(home, "abierta"), "x"), (home, "grupo"), (home, "no/existe"),
+            (os.path.join(home, "no"), "x"),
+        ):
+            with self.subTest(outside=outside, name=name):
+                with mock.patch.dict(os.environ, {"HOME": home}), self.assertRaises(SystemExit) as stop:
+                    install.plain_folder(outside, name)
+                self.assertIsInstance(stop.exception.code, str)
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            for good in (os.path.join(cloud, "com~apple~CloudDocs"), os.path.join(home, "Documents"), os.path.join(home, "Documents", "grupo"), home):
+                self.assertEqual(install.plain_folder(good, "Pestañas"), os.path.join(good, "Pestañas"))
+            with mock.patch.object(install.os, "getuid", return_value=os.getuid() + 1), self.assertRaises(SystemExit):
+                install.plain_folder(home, "Pestañas")
+        with mock.patch.dict(os.environ, {"HOME": os.path.dirname(ROOT)}), self.assertRaises(SystemExit):
+            install.plain_folder(ROOT, "docs")
+        run = self.install("--inside", "/private/tmp", home=home, ok=False)
+        self.assertIn("Documentos", run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertEqual(self.manifest, before)
+        self.assertEqual(self.call({"protocol": 1, "type": "ping"}), {"ok": True})
+        self.install("--no-notes", "--vault", self.vault, ok=False)
+
+    def test_a_lost_folder_is_asked_again(self):
+        home = self.home()
+        self.install("--inside", os.path.join(home, "Documents"), home=home)
+        os.rename(os.path.join(home, "Documents"), os.path.join(home, "Otros"))
+        run = self.install(typed="\n", home=home, ok=False)
+        self.assertIn("No se puede usar la carpeta anterior", run.stdout)
+        self.assertIn("no se cambió nada", run.stderr)
+        self.assertEqual(self.call({"protocol": 1, "type": "ping"})["error"], "folder_missing")
+        self.assertEqual(self.place, "folder")
 
     def test_uninstall_keeps_notes(self):
         self.call({"protocol": 1, "type": "sync", "items": [item()]})

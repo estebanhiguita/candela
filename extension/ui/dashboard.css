@@ -182,7 +182,8 @@ input:not([type=checkbox]), textarea { background: var(--field); color: #ffffff;
 .field h2, .field label { font: 400 19px/1.25 Caprasimo, serif; }
 .field input[type=number] { width: 104px; }
 .field textarea { width: 100%; height: 190px; resize: vertical; display: block; margin-bottom: 8px; }
-.field .notice { margin: 0; }
+.field .notice, .field .acts { margin: 0; }
+.field [role=status], .field [role=alert] { margin-top: 12px; }
 input[type=checkbox]:not(.book *) { appearance: none; width: 28px; height: 28px; margin: 0; border-radius: 6px; background: var(--field); cursor: pointer; position: relative; }
 input[type=checkbox]:not(.book *):checked::before { content: ""; position: absolute; inset: 6px; background: #ffffff; clip-path: polygon(14% 44%, 0 58%, 40% 96%, 100% 22%, 86% 8%, 40% 66%); }
 @media (min-width: 700px) { .field { grid-template-columns: 250px minmax(0, 1fr); } .settings form .say { padding-top: 0; padding-bottom: 40px; } }

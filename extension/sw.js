@@ -2,6 +2,7 @@ import {
   choose, forgetSensitive, getSeen, listIsCurrent, markSeen, probeTabs, renameTab, saveAndClose, scan,
 } from './lib/collect.js';
 import { act, archiveIgnored, dayOf, openToday, pickDaily, UNDO_TIME } from './lib/items.js';
+import { recover } from './lib/copy.js';
 import { syncNotes } from './lib/native.js';
 import { closeIdle, findIdle } from './lib/idle.js';
 import {
@@ -110,7 +111,7 @@ async function onActivated({ tabId, windowId }) {
 /** Keep what can be undone and prepare what comes after. */
 async function closed({ outcome, record }) {
   // Doing nothing must not replace what can still be undone.
-  if (!record.tabs.length && !record.kept.length && !Object.keys(record.items).length) return { ...outcome, undo: null };
+  if (!record.tabs.length && !record.kept.length && !Object.keys(record.items).length && !record.settings) return { ...outcome, undo: null };
   const token = await remember(record);
   // If the worker stops before this, the next periodic check does it.
   setTimeout(() => forgetExpired().then(syncNotes).then(refreshBadge), UNDO_TIME + 2500);
@@ -190,6 +191,14 @@ const handlers = {
     const token = item.id === id ? await remember({ items: { [id]: change }, daily }) : null;
     syncNotes().then(refreshBadge);
     return { undo: token };
+  },
+  async recover({ copy }) {
+    const done = await update((state) => recover(state, copy, Date.now()));
+    const answer = await closed(done);
+    // As when changing them by hand.
+    if (done.outcome.sites) await forgetSensitive();
+    if (done.record.settings) checkMemory();
+    return answer;
   },
   async settings({ settings }) {
     const sensitive = settings.sensitive.map(normalizeSite).filter(Boolean);

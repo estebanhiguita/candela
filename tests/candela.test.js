@@ -133,7 +133,6 @@ test('answers depend on what is true now', () => {
   assert.match(say('arrive', { settings: { morningHour: 1 } }), /a partir de la 1,/);
   assert.match(say('which', { settings: { staleDays: 1 } }), /pasan 1 día sin/);
   assert.match(say('notes'), /^Sí\./);
-  assert.match(say('notes', { host: { ok: false, error: 'not_installed' } }), /^Todavía no\./);
   assert.match(say('notes', { host: { ok: false, error: 'no_access' } }), /^Ahora mismo no\./);
   assert.match(say('alone', { settings: { autoSleep: false } }), /^No\./);
   assert.match(say('alone', { memory: { state: 'unknown' } }), /no veo la memoria/);
@@ -160,4 +159,18 @@ test('she never offers more than two actions, nor says more than fits', () => {
     assert.ok(entry.text.length <= 150, `${entry.text.length}: ${entry.text}`);
     assert.ok(!/undefined|NaN|null|\p{Extended_Pictographic}/u.test(entry.text), entry.text);
   }
+});
+
+test('she speaks of Obsidian only to who keeps the notes there', () => {
+  const hosts = { folder: { ok: true, error: '', place: 'folder' }, none: { ok: true, error: '', place: 'none' }, nothing: { ok: false, error: 'not_installed' }, refused: { ok: false, error: 'no_access', place: 'folder' } };
+  for (const [name, host] of Object.entries(hosts)) for (const route of ['hoy', 'cerrar', 'guardadas', 'memoria', 'ajustes']) {
+    const context = make({ route, host, today: [item('a')], cord: false });
+    const list = answer({ id: 'ask' }, context).acts;
+    const said = [remark(context), ...list.filter(({ run }) => run === 'answer').map(({ arg }) => answer({ id: 'answer', arg }, context))];
+    const words = [...said.filter(Boolean).map(({ text }) => text), ...list.map(({ label }) => label)];
+    assert.ok(words.every((text) => typeof text === 'string' && text.length <= 150 && !/Obsidian|bóveda|undefined/.test(text)), `${name} ${route}: ${words}`);
+  }
+  assert.equal(remark(make({ host: hosts.refused })).text, 'Tus notas no reciben tus páginas. Aquí siguen a salvo.');
+  assert.notEqual(remark(make({ host: hosts.none, saved: [item('a', { base: { done: false, archived: false } })] })).key, 'obsidian');
+  assert.match(answer({ id: 'answer', arg: 'notes' }, make({ host: hosts.none })).text, /descargar una copia/);
 });
