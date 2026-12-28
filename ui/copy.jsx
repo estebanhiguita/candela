@@ -7,8 +7,8 @@ import { Button, longDate, plural } from './kit.jsx';
 
 const pages = (n) => plural(n, 'página', 'páginas');
 const WRONG = {
-  other: 'Ese archivo no es una copia de Pestañas.',
-  newer: 'Esa copia es de una versión más nueva de Pestañas. Actualiza la extensión y vuelve a intentarlo.',
+  other: 'Ese archivo no es una copia de Candela.',
+  newer: 'Esa copia es de una versión más nueva de Candela. Actualiza la extensión y vuelve a intentarlo.',
   damaged: 'Ese archivo está dañado y no se puede leer.',
 };
 
@@ -51,7 +51,7 @@ export function Copy({ state, ask, say, dirty }) {
     const now = new Date();
     const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
     const saved = await load();
-    download(makeCopy(saved, now.getTime()), `pestanas-copia-${day}.json`);
+    download(makeCopy(saved, now.getTime()), `candela-copia-${day}.json`);
     say(`Chrome está descargando la copia, con ${pages(Object.keys(saved.items).length)}.`);
   };
   const read = async (event) => {

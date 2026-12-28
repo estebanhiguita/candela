@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, until } from './harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'candela-'));
 const profile = path.join(temp, 'profile');
 const hosts = path.join(profile, 'NativeMessagingHosts');
 const registration = path.join(hosts, 'dev.pestanas.notes.json');

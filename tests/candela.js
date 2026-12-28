@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, openPopup, until } from './harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'candela-'));
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const server = http.createServer((request, response) => {
@@ -109,7 +109,7 @@ try {
 
   await step('greets once and shows three sections', async () => {
     await start('hoy', { candela: { met: false } });
-    await says('Hola, soy Candela.');
+    await says('Hola, soy Candela, la lámpara.');
     assert.equal(await mood(), 'glad');
     assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY', 'never takes the focus');
     await press('Muéstrame');
@@ -236,7 +236,7 @@ try {
     await page.keyboard.press('Enter');
     await says('¿Qué quieres saber?');
     await page.keyboard.press('Tab');
-    assert.equal(await focused(), 'Apagar a Candela', 'the cord comes next');
+    assert.equal(await focused(), 'Apagar la lámpara', 'the cord comes next');
     await page.keyboard.press('Tab');
     assert.equal(await focused(), '¿Pierdo algo si cierro una?');
     await page.keyboard.press('Enter');
@@ -297,28 +297,28 @@ try {
     const other = await context.newPage();
     await other.goto(`${base}#hoy`);
     await other.waitForSelector('.her');
-    await page.getByLabel('Mostrar a Candela').uncheck();
+    await page.getByLabel('Lámpara que habla').uncheck();
     await until(async () => (await other.locator('.her').count()) === 0 && (await page.locator('.her').count()) === 0, 'gone');
     assert.equal(await other.locator('svg.lamp').count(), 1, 'the plain lamp');
-    assert.equal(await other.getByRole('button', { name: /Candela/ }).count(), 0);
+    assert.equal(await other.getByRole('button', { name: /Candela|lámpara/ }).count(), 0);
     for (const view of ['cerrar', 'guardadas', 'memoria']) {
       await other.goto(`${base}#${view}`);
       await other.waitForSelector(view === 'memoria' ? '.review h1' : '.pile');
       assert.equal(await other.locator('.candela').count(), 0, view);
     }
     await other.goto(`${base}#hoy`);
-    await page.getByLabel('Mostrar a Candela').check();
+    await page.getByLabel('Lámpara que habla').check();
     await other.locator('.her').waitFor();
     await other.close();
     // The same from her last words.
     await start('hoy', { candela: { offered: false } });
     await cord().click();
-    await press('Quitar a Candela');
-    await page.locator('.toast', { hasText: 'Candela ya no está.' }).waitFor();
+    await press('Que no hable más');
+    await page.locator('.toast', { hasText: 'La lámpara ya no habla.' }).waitFor();
     await until(async () => (await hers()).shown === false, 'stored');
     assert.equal(await page.locator('.her').count(), 0);
     await page.keyboard.press('4');
-    const box = page.getByLabel('Mostrar a Candela');
+    const box = page.getByLabel('Lámpara que habla');
     await box.focus();
     await page.keyboard.press('Space');
     await says('¡Aquí estoy!');
@@ -331,7 +331,7 @@ try {
     await page.getByRole('button', { name: 'Comprobar ahora' }).click();
     const words = 'Obsidian sigue sin recibir tus páginas.';
     await page.locator('.toast', { hasText: words }).waitFor();
-    await page.getByLabel('Mostrar a Candela').click();
+    await page.getByLabel('Lámpara que habla').click();
     await says('¡Aquí estoy!');
     assert.equal(await page.locator('.toast', { hasText: words }).count(), 1);
   });
@@ -588,7 +588,7 @@ try {
     // The tour does not fit here: it opens the whole view.
     await setHers({ shown: true, asleep: false, met: false });
     popup = await openPopup(context, worker);
-    await popup.has('Hola, soy Candela.');
+    await popup.has('Hola, soy Candela, la lámpara.');
     await popup.click('Muéstrame');
     await says('hasta tres páginas cada mañana');
     await popup.gone();

@@ -424,7 +424,7 @@ function Figure({ her, place }) {
           </g>
         </svg>
         <Button class="touch" aria-expanded={awake ? her.talking : undefined} aria-label={candela.asleep ? 'Despertar a Candela' : 'Preguntarle a Candela'} onPress={her.touch} />
-        {cord && <Button class="cord" aria-label={candela.asleep ? 'Encender a Candela' : 'Apagar a Candela'} onPress={() => { setPull(pull + 1); her.toggle(); }} />}
+        {cord && <Button class="cord" aria-label={candela.asleep ? 'Encender la lámpara' : 'Apagar la lámpara'} onPress={() => { setPull(pull + 1); her.toggle(); }} />}
       </div>
       {said && (
         <div class="light" role="group" aria-label="Candela dice" ref={light}>

@@ -8,7 +8,7 @@ import { launch } from '../tests/harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const svg = fs.readFileSync(path.join(root, 'docs', 'icon.svg'), 'utf8');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'candela-'));
 const context = await launch(temp, path.join(root, 'extension'));
 try {
   const page = await context.newPage();

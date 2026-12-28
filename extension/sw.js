@@ -33,7 +33,7 @@ async function refreshBadge() {
   // After saving by hand there may be no screen of ours to tell it.
   const news = await announced();
   if (news) {
-    await chrome.action.setTitle({ title: `Pestañas: ${news.text}` });
+    await chrome.action.setTitle({ title: `Candela: ${news.text}` });
     await chrome.action.setBadgeTextColor({ color: '#ffffff' });
     await chrome.action.setBadgeBackgroundColor({ color: news.trouble ? '#c92a12' : '#0a6b48' });
     await chrome.action.setBadgeText({ text: news.trouble ? '!' : '✓' });
@@ -41,7 +41,7 @@ async function refreshBadge() {
   }
   const { notice, report } = await memoryNow();
   const urgent = Boolean(notice || report);
-  await chrome.action.setTitle({ title: urgent ? 'Pestañas: la memoria del Mac' : 'Pestañas' });
+  await chrome.action.setTitle({ title: urgent ? 'Candela: la memoria del Mac' : 'Candela' });
   await chrome.action.setBadgeTextColor({ color: urgent ? '#3d0a1c' : '#ffffff' });
   if (urgent) {
     await chrome.action.setBadgeBackgroundColor({ color: '#ffd23f' });

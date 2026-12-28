@@ -6,7 +6,7 @@ import { HostProblem } from './host.jsx';
 import { Button, plural } from './kit.jsx';
 import { MemoryLine } from './memory.jsx';
 
-const INSTALL = 'abre native/install.command, en la carpeta donde guardaste Pestañas';
+const INSTALL = 'abre native/install.command, en la carpeta donde guardaste la extensión';
 const NOTES = {
   obsidian: 'Conectado: las tareas se escriben en tu bóveda.',
   folder: 'Conectadas: se escriben en la carpeta que elegiste, en Tareas.md y Archivo.md.',
@@ -72,10 +72,10 @@ export function Settings({ state, ask, say, sync, ready, notice, memory, go, her
             : 'Este Chrome no ofrece resúmenes en el Mac. Las páginas se guardan con su descripción.'}</p>}</div>
         </section>
         <section class="field">
-          <label for="candela">Mostrar a Candela</label>
+          <label for="candela">Lámpara que habla</label>
           <div>
             <input id="candela" type="checkbox" checked={her.candela.shown} aria-describedby="candela-help" onChange={(event) => her.show(event.currentTarget.checked)} />
-            <p id="candela-help">La lámpara que habla. Sin ella todo funciona igual, y los avisos los da la pantalla.</p>
+            <p id="candela-help">Es Candela, que comparte nombre con la extensión. Sin ella todo lo demás sigue igual, y los avisos los da la pantalla.</p>
             {her.candela.shown && <Button onPress={() => her.act({ run: 'tour', arg: 0 })}>Repetir el recorrido</Button>}
           </div>
         </section>

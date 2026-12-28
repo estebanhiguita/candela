@@ -1,4 +1,4 @@
-// What Candela, the bedside lamp, chooses to say. Pure rules: every number, name
+// What the lamp, called Candela like the extension, chooses to say. Pure rules: every number, name
 // and date comes from the stored state. She is a way of telling and nothing else,
 // so anything important is also told without her.
 import { DAY } from './rules.js';
@@ -73,7 +73,7 @@ const HOY = {
     if (worked(state, now)) return { key: 'hoy:fin', mood: 'glad', text: 'Buen trabajo. Si quieres, apago la luz.', acts: [{ label: 'Apagar la luz', run: 'sleep' }, LATER] };
     const saved = Object.values(state.items).filter(isPending).length;
     if (saved) return { key: 'hoy:nada', mood: 'calm', text: `${saved === 1 ? 'Tienes una guardada' : `Tienes ${saved} guardadas`}. Desde Guardadas puedes traer a hoy la que quieras.`, acts: [FINE] };
-    return { key: 'hoy:nada', mood: 'calm', text: 'Para empezar, abre una página y pulsa el icono de Pestañas. Desde ahí la guardas.', acts: [FINE] };
+    return { key: 'hoy:nada', mood: 'calm', text: 'Para empezar, abre una página y pulsa el icono de la extensión. Desde ahí la guardas.', acts: [FINE] };
   },
 };
 
@@ -101,7 +101,7 @@ function aboutReview({ state, popup, now }) {
 
 function aboutSaved({ state, now }) {
   const pending = Object.values(state.items).filter(isPending);
-  if (!pending.length) return { key: 'guardadas:nada', mood: 'calm', text: 'También puedes guardar cualquier pestaña desde el icono de Pestañas.', acts: [FINE] };
+  if (!pending.length) return { key: 'guardadas:nada', mood: 'calm', text: 'También puedes guardar cualquier pestaña desde el icono de la extensión.', acts: [FINE] };
   const here = new Set(openToday(state, now));
   const old = pending.filter((item) => !here.has(item) && !returnsOn(item, now, state.settings.morningHour)).sort(by((item) => item.createdAt))[0];
   const days = old ? Math.floor((now - old.createdAt) / DAY) : 0;
@@ -211,7 +211,7 @@ const ANSWERS = {
   which: ['¿Cuáles salen aquí?', ({ state }) => `Las que pasan ${plural(state.settings.staleDays, 'día', 'días')} sin que las mires. No entran las fijadas, las que suenan ni los sitios privados.`],
   regret: ['¿Y si me arrepiento?', () => 'Tienes 20 segundos para deshacer. Después, la encuentras en Guardadas.'],
   long: ['¿Cuánto tiempo se quedan?', () => 'El que quieras. La que pase 30 días propuesta y sin respuesta va al archivo, pero no se borra.'],
-  now: ['¿Puedo guardar una ya mismo?', () => 'Sí. Ponte en su pestaña, pulsa el icono de Pestañas y elige «Guardar y cerrar».'],
+  now: ['¿Puedo guardar una ya mismo?', () => 'Sí. Ponte en su pestaña, pulsa el icono de la extensión y elige «Guardar y cerrar».'],
   notes: [({ state }) => (placeOf(state) === 'obsidian' ? '¿Llegan a Obsidian?' : '¿Dónde quedan guardadas?'), ({ state }) => {
     const place = placeOf(state);
     if (place === 'none' || !place) return 'Aquí, en Chrome. En Ajustes puedes descargar una copia, por si quitas la extensión.';
@@ -231,8 +231,8 @@ const ANSWERS = {
     if (memory.state in TENSE) return `${TENSE[memory.state]}. En Memoria puedes dormir pestañas.`;
     return 'No lo sé: ahora no puedo ver su memoria. En Memoria está el porqué.';
   }],
-  privacy: ['¿Quién ve mis páginas?', ({ state }) => `Solo tú: Pestañas no envía nada a internet, y los sitios privados ni los leo.${state.host.ok ? SYNCED[placeOf(state)] ?? '' : ''}`],
-  quiet: ['¿Cómo te apago?', ({ cord }) => `${cord ? 'Tira de mi cordón y me duermo' : 'Tócame y elige «Apagar la luz»'}. Si no me quieres aquí, desmarca «Mostrar a Candela».`],
+  privacy: ['¿Quién ve mis páginas?', ({ state }) => `Solo tú: la extensión no envía nada a internet, y los sitios privados ni los leo.${state.host.ok ? SYNCED[placeOf(state)] ?? '' : ''}`],
+  quiet: ['¿Cómo te apago?', ({ cord }) => `${cord ? 'Tira de mi cordón y me duermo' : 'Tócame y elige «Apagar la luz»'}. Si no me quieres aquí, desmarca «Lámpara que habla».`],
 };
 const ASK = {
   hoy: ['start', 'arrive', 'ignore', 'privacy'],
@@ -248,7 +248,7 @@ const questionOf = (id, context) => (typeof ANSWERS[id][0] === 'function' ? ANSW
 export function answer(talk, context) {
   const { id, arg } = talk;
   if (id === 'hello') {
-    return { mood: 'glad', text: 'Hola, soy Candela. Alumbro tu pila para que no se te olvide nada. ¿Te la muestro?', acts: [{ label: 'Muéstrame', run: 'tour', arg: 0 }, { label: 'Prefiero explorar', run: 'hush' }] };
+    return { mood: 'glad', text: 'Hola, soy Candela, la lámpara. Alumbro tu pila para que no se te olvide nada. ¿Te la muestro?', acts: [{ label: 'Muéstrame', run: 'tour', arg: 0 }, { label: 'Prefiero explorar', run: 'hush' }] };
   }
   if (id === 'tour') return tour(arg, context);
   if (id === 'ask') {
@@ -265,6 +265,6 @@ export function answer(talk, context) {
   if (id === 'answer') return { mood: 'calm', text: ANSWERS[arg][1](context), acts: [{ label: 'Otra pregunta', run: 'ask' }, { label: 'Gracias', run: 'hush' }] };
   if (id === 'awake') return { mood: 'glad', text: `¡Aquí estoy! Si quieres silencio, ${context.cord ? 'tira otra vez del cordón' : 'tócame y elige «Apagar la luz»'}.`, acts: [FINE] };
   // Said once, with the light already off.
-  if (id === 'bye') return { mood: 'off', text: 'Me quedo dormida hasta que me toques. ¿O prefieres que no esté?', acts: [{ label: 'Quitar a Candela', run: 'remove' }, { label: 'Solo dormir', run: 'hush' }] };
+  if (id === 'bye') return { mood: 'off', text: 'Me quedo dormida hasta que me toques. ¿O prefieres que no esté?', acts: [{ label: 'Que no hable más', run: 'remove' }, { label: 'Solo dormir', run: 'hush' }] };
   return null;
 }

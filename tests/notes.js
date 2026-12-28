@@ -8,7 +8,7 @@ import path from 'node:path';
 import { launch, until } from './harness.js';
 
 const root = path.resolve(import.meta.dirname, '..');
-const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-notas-')));
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'candela-notas-')));
 const profile = path.join(temp, 'profile');
 const home = path.join(temp, 'casa');
 const vault = path.join(home, 'boveda');
@@ -18,7 +18,9 @@ fs.mkdirSync(documents);
 
 const install = (...args) => execFileSync(path.join(root, 'native', 'install.command'),
   [...args, '--browser-dir', profile, '--app-dir', path.join(temp, 'app')], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
-const read = (folder, name = 'Tareas.md') => fs.readFileSync(path.join(folder, 'Pestañas', name), 'utf8');
+// The name suggested now, and the one that was chosen in the vault long ago.
+const named = (folder) => path.join(folder, folder === documents ? 'Candela' : 'Pestañas');
+const read = (folder, name = 'Tareas.md') => fs.readFileSync(path.join(named(folder), name), 'utf8');
 const lines = (text) => text.match(/\^pst-/g)?.length ?? 0;
 
 const context = await launch(profile, path.join(root, 'extension'));
@@ -87,7 +89,7 @@ try {
   let copy;
   await step('a copy is downloaded without the program', async () => {
     const [download] = await Promise.all([page.waitForEvent('download'), press('Descargar una copia')]);
-    assert.match(download.suggestedFilename(), /^pestanas-copia-\d{4}-\d\d-\d\d\.json$/);
+    assert.match(download.suggestedFilename(), /^candela-copia-\d{4}-\d\d-\d\d\.json$/);
     copy = fs.readFileSync(await download.path(), 'utf8');
     assert.equal(JSON.parse(copy).pages.length, 230);
     await toast('Chrome está descargando la copia, con 230 páginas.');
@@ -116,7 +118,7 @@ try {
   });
 
   await step('changing to Obsidian writes everything there and takes nothing as deleted', async () => {
-    fs.appendFileSync(path.join(documents, 'Pestañas', 'Tareas.md'), '\nNota mía\n');
+    fs.appendFileSync(path.join(documents, 'Candela', 'Tareas.md'), '\nNota mía\n');
     const before = read(documents);
     assert.match(install('--vault', vault, '--folder', 'Pestañas'), /Tus notas anteriores se quedan en: .*Documents/);
     await settings();
@@ -167,7 +169,7 @@ try {
   // The page whose line was deleted in the vault is back: here its line was still there.
   await step('a folder deleted by mistake is written again whole', async () => {
     const archived = Object.values((await state()).items).filter((item) => item.archived).length;
-    for (const lost of [path.join(documents, 'Pestañas'), path.join(documents, 'Pestañas', 'Tareas.md')]) {
+    for (const lost of [path.join(documents, 'Candela'), path.join(documents, 'Candela', 'Tareas.md')]) {
       fs.rmSync(lost, { recursive: true });
       await check();
       assert.equal(Object.values((await state()).items).filter((item) => item.archived).length, archived);
@@ -177,7 +179,7 @@ try {
 
   await step('a refused folder outside Obsidian is told in its own words', async () => {
     install('--inside', documents);
-    const folder = path.join(documents, 'Pestañas');
+    const folder = path.join(documents, 'Candela');
     fs.chmodSync(folder, 0);
     try {
       await settings();
@@ -233,7 +235,7 @@ try {
 
   await step('a damaged, foreign or hostile file', async () => {
     const before = (await state()).items;
-    for (const [text, words] of [['{"app"', 'está dañado'], ['{"hola":1}', 'no es una copia de Pestañas'], [copy.replace('"format": 1', '"format": 9'), 'versión más nueva']]) {
+    for (const [text, words] of [['{"app"', 'está dañado'], ['{"hola":1}', 'no es una copia de Candela'], [copy.replace('"format": 1', '"format": 9'), 'versión más nueva']]) {
       await pick(text);
       await page.getByRole('alert').filter({ hasText: words }).waitFor();
     }

@@ -1,8 +1,8 @@
 /* A pile of books on a bedside table. The colour of a book is its kind, its
    thickness the reading time. Things are told apart by space, size and areas of
    colour: there are no lines, boxes or shadows. */
-@font-face { font-family: "Pestanas Texto"; src: url(fonts/texto.woff2) format("woff2"); font-display: block; }
-@font-face { font-family: "Pestanas Texto"; src: url(fonts/texto-negrita.woff2) format("woff2"); font-weight: 700; font-display: block; }
+@font-face { font-family: "Candela Texto"; src: url(fonts/texto.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: "Candela Texto"; src: url(fonts/texto-negrita.woff2) format("woff2"); font-weight: 700; font-display: block; }
 @font-face { font-family: Caprasimo; src: url(fonts/titulos.woff2) format("woff2"); font-display: block; }
 :root {
   color-scheme: light dark;
@@ -20,7 +20,7 @@
   --focus: var(--ink);
   --edge: max(clamp(18px, 4.4vw, 32px), calc(50% - 540px));
   --turn: cubic-bezier(.6, 0, .3, 1);
-  font: 16px/1.5 "Pestanas Texto", system-ui, sans-serif;
+  font: 16px/1.5 "Candela Texto", system-ui, sans-serif;
 }
 /* Only when nothing is left for today, with any system theme. */
 .night {

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, until } from './harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'candela-'));
 const DAY = 86_400_000;
 const server = http.createServer((request, response) => {
   const name = request.headers.host.split('.')[0];

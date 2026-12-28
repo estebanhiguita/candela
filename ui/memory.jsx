@@ -7,7 +7,7 @@ import { Candela, Her, Sill } from './candela.jsx';
 import { ago, Button, inWords, moveRow, plural, shape, SIDE, useKeepFocus, useMedia, useReturn } from './kit.jsx';
 
 const STATE = { calm: 'Tu Mac va tranquilo', tight: 'Tu Mac va justo de memoria', limit: 'Tu Mac está al límite de memoria' };
-const INSTALL = 'Abre native/install.command, en la carpeta de Pestañas';
+const INSTALL = 'Abre native/install.command, en la carpeta donde guardaste la extensión';
 const PROBLEM = {
   off: ['La memoria no se está vigilando', 'Lo apagaste en Ajustes. Aun así puedes dormir pestañas desde aquí.'],
   not_installed: ['Falta el programa local', `La memoria del Mac solo se puede leer con él. ${INSTALL}. No hace falta que guardes notas.`],

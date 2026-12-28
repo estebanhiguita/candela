@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { launch, openPopup, until } from './harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'candela-'));
 const BODY = {
   escribe: '<textarea></textarea>',
   pregunta: '<button>Seguir</button><script>onbeforeunload = (e) => e.preventDefault()</script>',
@@ -95,7 +95,7 @@ try {
     assert.deepEqual([answer.text, answer.trouble], ['Guardada y cerrada: «Sobre fondo».', false]);
     assert.equal((await tabsOf('fondo')).length, 0);
     assert.equal((await tabsOf('frente'))[0].active, true);
-    assert.deepEqual(await badge(), ['✓', 'Pestañas: Guardada y cerrada: «Sobre fondo».']);
+    assert.deepEqual(await badge(), ['✓', 'Candela: Guardada y cerrada: «Sobre fondo».']);
     assert.equal((await saved('fondo'))[0].summary, 'Una página inventada.');
     assert.ok(!JSON.stringify(await worker.evaluate(() => chrome.storage.local.get())).includes('SECRETO'));
     // At once in the window that was already open.

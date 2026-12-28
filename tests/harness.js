@@ -15,7 +15,7 @@ function findChromium() {
 
 /**
  * Candela is off unless asked for: the notices of the screen are the ones that must
- * tell everything, and most suites read those.
+ * tell everything, and most suites read those. With `null` she stays as she was.
  */
 export async function launch(profile, extension, args = [], { candela = false, init } = {}) {
   const context = await chromium.launchPersistentContext(profile, {
@@ -27,7 +27,7 @@ export async function launch(profile, extension, args = [], { candela = false, i
   // At once: the page that opens when installed must already have it.
   if (init) await context.addInitScript(init);
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
-  await worker.evaluate((shown) => chrome.storage.local.set({ candela: { shown } }), candela);
+  if (candela !== null) await worker.evaluate((shown) => chrome.storage.local.set({ candela: { shown } }), candela);
   return context;
 }
 

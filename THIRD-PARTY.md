@@ -35,7 +35,7 @@ the SIL Open Font License 1.1. They stay under that licence.
   (c) 2023 The Caprasimo Project Authors. Licence: `extension/ui/fonts/OFL-Caprasimo.txt`.
 - `texto.woff2` and `texto-negrita.woff2`: [Andika](https://software.sil.org/andika/),
   (c) 2004-2022 SIL International. "Andika" is a reserved name, so these modified
-  copies are called "Pestanas Texto". Licence: `extension/ui/fonts/OFL-Andika.txt`.
+  copies are called "Candela Texto". Licence: `extension/ui/fonts/OFL-Andika.txt`.
 
 ## Components
 

@@ -21,7 +21,7 @@ const NAMES = { hoy: 'Hoy', cerrar: 'Por cerrar', guardadas: 'Guardadas', memori
 const ROUTES = popup ? ['hoy', 'cerrar', 'memoria'] : Object.keys(NAMES);
 document.documentElement.classList.toggle('popup', popup);
 
-const FAREWELL = 'Candela ya no está. Si la extrañas, vuelve desde Ajustes.';
+const FAREWELL = 'La lámpara ya no habla. Puedes activarla otra vez en Ajustes.';
 const send = (message) => chrome.runtime.sendMessage(message).catch(() => null);
 
 const loadMemory = async () => ({ ...emptyMemory(), ...(await chrome.storage.session.get('memory')).memory });
@@ -247,7 +247,7 @@ function App({ first, firstMemory, firstCandela }) {
 
   // The tab strip tells it too, without taking the owner anywhere.
   useEffect(() => {
-    document.title = memory.notice ? 'Tu Mac va justo de memoria' : memory.report ? 'Se durmieron pestañas' : 'Pestañas';
+    document.title = memory.notice ? 'Tu Mac va justo de memoria' : memory.report ? 'Se durmieron pestañas' : 'Candela';
   }, [memory.notice, memory.report]);
 
   const free = useFree({ ask, say, closed, summaries });
@@ -291,7 +291,7 @@ function App({ first, firstMemory, firstCandela }) {
       <Her.Provider value={shown ? her : null}>
       {popup && <Current state={state} ask={ask} />}
       <header>
-        {!popup && <span class="brand">Pestañas</span>}
+        {!popup && <span class="brand">Candela</span>}
         <nav aria-label="Secciones">
           {ROUTES.map((name) => (
             <a key={name} href={`#${name}`} aria-current={route === name ? 'page' : undefined} onClick={(event) => { event.preventDefault(); go(name); }}>

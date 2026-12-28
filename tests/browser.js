@@ -12,7 +12,7 @@ import { launch, until } from './harness.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extension = path.join(root, 'extension');
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pestanas-'));
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'candela-'));
 const profile = path.join(temp, 'profile');
 const vault = path.join(temp, 'vault');
 const tasks = path.join(vault, 'Pestañas', 'Tareas.md');
