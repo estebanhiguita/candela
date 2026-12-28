@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { hostOf } from '../extension/lib/url.js';
+import { Address } from './address.jsx';
 import { Button, Choice, effort, inWords, KIND, Lamp, moveRow, plural, shape, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
 
 const tabsIn = (list) => list.reduce((sum, c) => sum + c.tabIds.length, 0);
@@ -132,7 +133,8 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
   }
 
   const crowd = by === 'pila' ? list.length : Math.max(13, list.length);
-  const spine = (c, at, { length: total }, site) => {
+  const address = (c) => <Address key={c.key} keys={[c.key, c.cleanKey]} url={c.url} title={c.title} />;
+  const spine = (c, at, { length: total }) => {
     const open = !wide && active === c.key;
     return (
       <li
@@ -144,14 +146,17 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
         }}
         onPointerLeave={() => clearTimeout(hover.current)}
       >
-        <label class={`book ${c.kind}${c.keep ? ' pale' : ''}`}>
-          <input
-            type="checkbox" data-row checked={!c.keep} onClick={(event) => toggle(c, event)}
-            onFocus={() => wide && setActive(c.key)} aria-describedby={`about-${c.key}`}
-          />
-          <span class="name">{c.task || c.title}</span>
-          <span class="aside">{c.keep ? 'Queda abierta' : <>{KIND[c.kind]}{site && <span class="site"> en {hostOf(c.url)}</span>}, {waited(c.seenAt)}</>}</span>
-        </label>
+        <div class={`book ${c.kind}${c.keep ? ' pale' : ''}`}>
+          <label class="face">
+            <input
+              type="checkbox" data-row checked={!c.keep} onClick={(event) => toggle(c, event)}
+              onFocus={() => wide && setActive(c.key)} aria-describedby={`when-${c.key} about-${c.key}`}
+            />
+            <span class="name">{c.task || c.title}</span>
+          </label>
+          {address(c)}
+          <span class="aside" id={`when-${c.key}`}>{c.keep ? 'Queda abierta' : `${KIND[c.kind]}, ${waited(c.seenAt)}`}</span>
+        </div>
         <span class="sr" id={`about-${c.key}`}>{c.task ? `${c.title}. ` : ''}{c.summary}</span>
         {!wide && (
           <button type="button" class="more" aria-expanded={open} aria-label={`Resumen de ${c.title}`} onClick={() => setActive(open ? null : c.key)} />
@@ -160,7 +165,7 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
           <div class="pages">
             {c.task && <p>{c.title}</p>}
             <Summary entry={c} working={ready} />
-            <p><b>{effort(c)}</b> en {hostOf(c.url)}</p>
+            <p><b>{effort(c)}</b></p>
           </div>
         )}
       </li>
@@ -180,7 +185,7 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
       </div>
       <div class={by === 'pila' ? 'books' : 'books shelves'} ref={root} onKeyDown={moveRow} {...keepFocus}>
         {groups.map((g) => {
-          const pile = <ul class="pile" key={g.id}>{g.list.map((c, at) => spine(c, at, g.list, by === 'tipo' || g.id === 'otros'))}</ul>;
+          const pile = <ul class="pile" key={g.id}>{g.list.map((c, at) => spine(c, at, g.list))}</ul>;
           return by === 'pila' ? pile : <Shelf key={g.id} name={g.name} list={g.list} onToggle={mark}>{pile}</Shelf>;
         })}
       </div>
@@ -195,7 +200,7 @@ export function Review({ state, choose, close, scan, shortcuts, popup, ready, no
           <aside class="caption" aria-label="Vista previa">
             <p class="clip"><b>{current.title}</b></p>
             <div class="caption-text"><Summary entry={current} working={ready} /></div>
-            <p>{effort(current)} en {hostOf(current.url)}</p>
+            <p>{effort(current)} en {address(current)}</p>
           </aside>
         )}
       </div>

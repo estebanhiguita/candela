@@ -4,8 +4,9 @@ import { activate, availability, canActivate, isReady, summarizePending } from '
 import { openToday, UNDO_TIME } from '../extension/lib/items.js';
 import { load } from '../extension/lib/store.js';
 import { emptyMemory, LASTING } from '../extension/lib/memory.js';
+import { Tabs } from './address.jsx';
 import { hostFails, HostProblem } from './host.jsx';
-import { Button, plural, useKeys } from './kit.jsx';
+import { Button, plural, useKeys, useReturn } from './kit.jsx';
 import { Memory, MemoryNotice, SleepReport } from './memory.jsx';
 import { Review } from './review.jsx';
 import { Saved } from './saved.jsx';
@@ -182,6 +183,8 @@ function App({ first, firstMemory }) {
     m: () => go('memoria'), z: undo, '?': () => !popup && dialog.current.showModal(),
   }, shortcuts);
 
+  useReturn(() => { send({ type: 'returned' }); });
+
   const pending = [...state.candidates, ...Object.values(state.items)].filter((entry) => entry.ai === 'pending').length;
   let notice = null;
   if (progress !== null) {
@@ -219,7 +222,7 @@ function App({ first, firstMemory }) {
   const shared = { state, memory, go, shortcuts, popup, ready, notice };
   const counts = { hoy: openToday(state, Date.now()).length, cerrar: state.candidates.length };
   return (
-    <>
+    <Tabs.Provider value={{ ask, say, popup }}>
       <header>
         {!popup && <span class="brand">Pestañas</span>}
         <nav aria-label="Secciones">
@@ -251,7 +254,7 @@ function App({ first, firstMemory }) {
         )}
       </div>
       {!popup && <Shortcuts dialog={dialog} />}
-    </>
+    </Tabs.Provider>
   );
 }
 

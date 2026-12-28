@@ -168,6 +168,7 @@ try {
     const real = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = async (message) => {
       if (message.type === 'memory') return { ok: true };
+      if (message.type === 'locate') return { ok: true, value: location.hash !== '#guardadas' };
       return message.type === 'idle' ? { ok: true, value: (await chrome.storage.session.get('idle')).idle } : real(message);
     };
   });
@@ -217,6 +218,16 @@ try {
       await keep(`ajustes${at}`);
       await open('hoy', { ...size, night: true });
       await keep(`vacio${at}`);
+      for (const [view, n] of [['cerrar', 1], ['hoy', 1], ['guardadas', 2], ['memoria', 3]]) {
+        await open(view, size);
+        await page.locator('.book .address').nth(n).click();
+        await page.locator('.jump').waitFor();
+        await (['cerrar', 'guardadas'].includes(view) ? keep : check)(`ir-${view}${at}`);
+      }
+      await open('cerrar', { ...size, pages: HARD });
+      await page.locator('.book .address').first().click();
+      await page.locator('.jump').waitFor();
+      await check(`ir-largo${at}`);
       await open('memoria', size);
       await keep(`memoria${at}`);
       await open('hoy', { ...size, memory: 'tight' });
@@ -277,7 +288,7 @@ try {
     }
     for (const [width, height] of SIZES) {
       await open('hoy', { dark, width, height, today: 1 });
-      await page.locator('.stack .book').focus();
+      await page.locator('.stack .face').focus();
       await page.keyboard.press('e');
       await page.locator('html.night').waitFor();
       await page.waitForTimeout(100);
@@ -290,6 +301,10 @@ try {
     await shot(`popup${end}`);
     await open('cerrar', { ...popup, keep: [2] });
     await shot(`popup-por-cerrar${end}`);
+    await open('cerrar', popup);
+    await page.locator('.book .address').first().click();
+    await page.locator('.jump').waitFor();
+    await shot(`popup-ir${end}`);
     await open('', { ...popup, memory: 'tight' });
     await shot(`popup-memoria${end}`);
     await open('hoy', { ...popup, memory: 'limit' });
@@ -314,6 +329,20 @@ try {
     times.push(await page.evaluate(() => performance.getEntriesByName('ready')[0].startTime));
   }
   console.log(`rows visible at 1000x860: ${rows}; ready in ${Math.round(times.sort((a, b) => a - b)[4])} ms (median of 9)`);
+
+  // Pointing at another book never moves the pile, whatever its summary needs.
+  await open('cerrar', { width: 1000, height: 860, pages: [...HARD, ...PAGES] });
+  const places = new Set();
+  for (let n = 0; n < 5; n += 1) {
+    await page.locator('[data-row]').nth(n).focus();
+    await page.waitForTimeout(80);
+    places.add(await page.evaluate(() => document.querySelector('.foot').offsetHeight));
+  }
+  await page.locator('.caption .address').click();
+  await page.locator('.caption .jump').waitFor();
+  places.add(await page.evaluate(() => document.querySelector('.foot').offsetHeight));
+  assert.equal(places.size, 1, [...places].join());
+  await open('cerrar', { width: 1000, height: 860 });
 
   // Moving with the keyboard never hides the book behind the table.
   await page.locator('[data-row]').first().focus();

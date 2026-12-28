@@ -1,8 +1,8 @@
 // How the memory of the Mac is doing, and the tabs that could sleep.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { gained } from '../extension/lib/memory.js';
-import { hostOf } from '../extension/lib/url.js';
-import { ago, Button, inWords, Lamp, moveRow, plural, shape, useKeepFocus } from './kit.jsx';
+import { Address } from './address.jsx';
+import { ago, Button, inWords, Lamp, moveRow, plural, shape, useKeepFocus, useReturn } from './kit.jsx';
 
 const STATE = { calm: 'Tu Mac va tranquilo', tight: 'Tu Mac va justo de memoria', limit: 'Tu Mac está al límite de memoria' };
 const INSTALL = 'Abre native/install.command, en la carpeta de Pestañas';
@@ -78,6 +78,7 @@ function useIdle(ask, when, slept) {
     if (reply) setFound(reply.value);
   };
   useEffect(() => { load(); }, [when]);
+  useReturn(load);
   // Tabs are put to sleep in batches: wait for the last one instead of getting in the way.
   useEffect(() => {
     if (!slept) return undefined;
@@ -173,11 +174,14 @@ export function Memory({ memory, ask, say, closed, summaries, popup }) {
             const on = isOn(page);
             return (
               <li key={page.key} data-slide={page.key} class={`row${on ? '' : ' kept'}`} style={shape(page.key, page.minutes, pages.length, pages.length - at)}>
-                <label class={`book ${page.kind}${on ? '' : ' pale'}`}>
-                  <input type="checkbox" data-row checked={on} onChange={() => setMarks({ ...marks, [page.key]: !on })} />
-                  <span class="name">{page.title}</span>
-                  <span class="aside">{WHY[page.why] ?? <><span class="site">{hostOf(page.url)}, </span>{ago(page.seenAt)}</>}</span>
-                </label>
+                <div class={`book ${page.kind}${on ? '' : ' pale'}`}>
+                  <label class="face">
+                    <input type="checkbox" data-row aria-describedby={`when-${page.key}`} checked={on} onChange={() => setMarks({ ...marks, [page.key]: !on })} />
+                    <span class="name">{page.title}</span>
+                  </label>
+                  <Address keys={[page.key, page.cleanKey]} url={page.url} title={page.title} />
+                  <span class="aside" id={`when-${page.key}`}>{WHY[page.why] ?? ago(page.seenAt)}</span>
+                </div>
               </li>
             );
           })}

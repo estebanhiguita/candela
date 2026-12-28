@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, normalizeSite } from './lib/rules.js';
 import { load, update } from './lib/store.js';
 import { forgetExpired, remember, undo, undoable } from './lib/undo.js';
 import { isWeb } from './lib/url.js';
+import { listWasVisited, locate, visit } from './lib/visit.js';
 
 const PAGE = 'ui/dashboard.html';
 
@@ -109,6 +110,15 @@ const handlers = {
   async opened() {
     if (!(await listIsCurrent())) await scan();
     await syncNotes();
+  },
+  // Back in the extension: what was visited meanwhile is no longer forgotten.
+  async returned() {
+    if (!(await listIsCurrent()) || await listWasVisited()) await scan();
+  },
+  locate: async ({ page }) => Boolean(await locate(page)),
+  visit: ({ page }) => visit(page),
+  async open({ url }) {
+    if (isWeb(url)) await chrome.tabs.create({ url });
   },
   sync: () => syncNotes(),
   choose: ({ keys, keep }) => choose(keys, keep === true),

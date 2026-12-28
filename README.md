@@ -15,6 +15,10 @@ blue read, green look up) and its thickness is the reading time.
 |---|---|
 | ![Review list](docs/screenshots/por-cerrar.png) | ![Saved pages](docs/screenshots/guardadas-oscuro.png) |
 
+| Going to a tab | The same, dark |
+|---|---|
+| ![Action on the address of a book](docs/screenshots/ir-cerrar.png) | ![The same in the dark theme](docs/screenshots/ir-cerrar-oscuro.png) |
+
 | Memoria | The notice, dark |
 |---|---|
 | ![Memory of the Mac](docs/screenshots/memoria.png) | ![Notice when memory runs short](docs/screenshots/memoria-aviso-oscuro.png) |
@@ -51,6 +55,11 @@ stay. Removing the extension from Chrome deletes what it stored, but not the not
   incognito, Chrome pages, private sites (editable list) and pages with something
   written in them. If that cannot be determined, the tab is left out too. This
   includes PDFs and pages with a frame that does not answer.
+- **Going to a tab:** the address on each book is underlined. Touching it shows
+  **Ir a la pestaña**, which brings that tab and its window to the front, also when
+  it is asleep; of several copies, the one used last. Without an open tab it shows
+  **Abrir la página** instead. The rest of the book does what it always did. When
+  you come back, what you visited is no longer on the forgotten lists.
 - **Unloaded tabs:** Chrome unloads idle tabs long before three days. The
   extension checks each tab when you leave it and keeps the answer. Tabs that
   were already unloaded when you installed it must be looked at once.
@@ -105,7 +114,8 @@ half-filled forms, and lost what was written in rich editors and password fields
 Press `?` in the extension to see every shortcut. The main ones: `1` to `4`
 change section, `M` opens the memory, arrows move through a list, space unticks a page, `⌘↵` saves and
 closes the list, `E`, `P` and `S` finish, postpone or archive a page, `H` brings it to today, `Z` undoes
-and `/` searches. Single-letter shortcuts can be turned off in **Ajustes**.
+and `/` searches. The address of a book comes right after it with `Tab`, and
+`Escape` closes its action. Single-letter shortcuts can be turned off in **Ajustes**.
 
 ## Permissions
 

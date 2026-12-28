@@ -129,6 +129,21 @@ export function useMedia(query) {
   return match;
 }
 
+/** Runs when the owner comes back to this window or tab. */
+export function useReturn(action) {
+  const latest = useRef(action);
+  latest.current = action;
+  useEffect(() => {
+    const back = () => document.visibilityState === 'visible' && latest.current();
+    document.addEventListener('visibilitychange', back);
+    addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      removeEventListener('focus', back);
+    };
+  }, []);
+}
+
 const typing = (el) => el?.matches('input:not([type=checkbox]), textarea, select, [contenteditable]');
 
 /**
@@ -163,7 +178,9 @@ export function moveRow(event) {
   const step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[event.key];
   if (!step || event.metaKey || event.altKey || event.ctrlKey) return;
   const rows = [...event.currentTarget.querySelectorAll('[data-row]')];
-  const at = rows.indexOf(document.activeElement);
+  // From the address of a book, too.
+  const from = document.activeElement.closest('.book')?.querySelector('[data-row]');
+  const at = rows.indexOf(from);
   if (at < 0) return;
   event.preventDefault();
   const next = rows[Math.min(rows.length - 1, Math.max(0, at + step))];

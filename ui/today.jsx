@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { isPending, morning, openToday, week } from '../extension/lib/items.js';
-import { hostOf } from '../extension/lib/url.js';
+import { Address } from './address.jsx';
 import { Button, calm, effort, inWords, Lamp, plural, postponed, shape, useKeys, useSlide, waited } from './kit.jsx';
 
 /** Where the solved book goes: done and archived to the left, postponed to the right. */
@@ -49,7 +49,7 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
 
   useLayoutEffect(() => {
     if (!refocus.current || leaving) return;
-    (refocus.current === 'say' ? say.current.querySelector('.go') : stack.current.querySelector('.book')).focus({ preventScroll: true });
+    (refocus.current === 'say' ? say.current.querySelector('.go') : stack.current.querySelector('.face')).focus({ preventScroll: true });
     refocus.current = '';
   }, [item.id, leaving]);
 
@@ -59,9 +59,12 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
   }, []);
 
   const start = () => act(item, 'open');
+  const address = (entry) => <Address key={entry.id} keys={entry.keys} url={entry.url} title={entry.title} open={() => act(entry, 'open')} />;
   // Not while the focus is on something else, such as the menu.
   const here = (action) => () => {
     const el = document.activeElement;
+    // Nor on the address of a book further down.
+    if (el.closest('.stack li:not(:first-child)')) return;
     if (el === document.body || el.matches('main') || el.closest('.say, .stack')) action();
   };
   const done = () => decide('done', 'Marcada como hecha.');
@@ -87,7 +90,7 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
         <h1 class={size(title)}>{title}</h1>
         {item.summary && <p class="lead">{item.summary}</p>}
         {item.noSummary && <p class="small">{item.summary ? 'Sin resumen: es la descripción que trae la página.' : 'Sin resumen ni descripción.'}</p>}
-        <p><b>{effort(item)}</b> en {hostOf(item.url)}</p>
+        <p><b>{effort(item)}</b> en {address(item)}</p>
         {item.task && <p class="small clip">{item.title}</p>}
         <div class="acts">
           <Button primary={!opened} keys="Enter" onPress={start}>{opened ? 'Abrirla otra vez' : 'Abrirla ahora'}</Button>
@@ -98,16 +101,21 @@ function Pile({ items: current, act, settings, popup, notice, children }) {
         {notice}
       </div>
       <div class="scene">
-        <ul class="stack" ref={stack} role="tablist" aria-orientation="vertical" aria-label="La pila de hoy" onKeyDown={onTabKey}>
+        {/* A list of tabs may only hold tabs, and each book also has its address. */}
+        <div role="tablist" aria-orientation="vertical" aria-label="La pila de hoy" aria-owns={items.map((entry) => `tab-${entry.id}`).join(' ')} />
+        <ul class="stack" ref={stack} onKeyDown={onTabKey}>
           {items.map((entry, at) => (
-            <li key={entry.id} role="presentation" data-slide={entry.id} style={shape(entry.id, entry.minutes, popup || items.length > 4 ? 13 : 1, items.length - at)}>
-              <button
-                type="button" role="tab" id={`tab-${entry.id}`} aria-controls="page" aria-selected={at === 0} tabIndex={at === 0 ? 0 : -1}
-                class={`book ${entry.kind}`} onClick={() => at > 0 && onTop([entry, ...items.filter((other) => other !== entry)], 'stack')}
-              >
-                <span class="name">{entry.task || entry.title}</span>
-                <span class="aside">{waited(entry.createdAt)}</span>
-              </button>
+            <li key={entry.id} data-slide={entry.id} style={shape(entry.id, entry.minutes, popup || items.length > 4 ? 13 : 1, items.length - at)}>
+              <div class={`book ${entry.kind}`}>
+                <button
+                  type="button" role="tab" id={`tab-${entry.id}`} aria-controls="page" aria-selected={at === 0} tabIndex={at === 0 ? 0 : -1}
+                  class="face" aria-describedby={`when-${entry.id}`} onClick={() => at > 0 && onTop([entry, ...items.filter((other) => other !== entry)], 'stack')}
+                >
+                  <span class="name">{entry.task || entry.title}</span>
+                </button>
+                {address(entry)}
+                <span class="aside" id={`when-${entry.id}`}>{waited(entry.createdAt)}</span>
+              </div>
             </li>
           ))}
         </ul>

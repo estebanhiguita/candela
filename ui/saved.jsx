@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { isPending, openToday, returnsOn } from '../extension/lib/items.js';
 import { hostOf } from '../extension/lib/url.js';
+import { Address } from './address.jsx';
 import { Button, Choice, effort, KIND, longDate, moveRow, plural, postponed, shape, shortDate, useKeepFocus, useKeys, useMedia, useSlide, waited } from './kit.jsx';
 
 const REASON = {
@@ -31,7 +32,7 @@ function Details({ item, back, today, act, settle, settings, shortcuts }) {
       {item.task && <p>{item.title}</p>}
       {item.summary && <p>{item.summary}</p>}
       {item.noSummary && <p class="small">{item.summary ? 'Sin resumen: es la descripción que trae la página.' : 'Sin resumen ni descripción.'}</p>}
-      <p><b>{effort(item)}</b> en {hostOf(item.url)}</p>
+      <p><b>{effort(item)}</b> en <Address key={item.id} keys={item.keys} url={item.url} title={item.title} open={() => act(item, 'open')} /></p>
       {item.archived && REASON[item.reason] && <p>{REASON[item.reason]}</p>}
       {back > 0 && <p>Pospuesta. Vuelve a partir del <b>{longDate(back)}</b>.</p>}
       {today && <p>Está en Hoy.</p>}
@@ -144,20 +145,23 @@ export function Saved({ state, act, shortcuts }) {
                   const open = current?.id === item.id;
                   return (
                     <li key={item.id} data-slide={item.id} style={shape(item.id, item.minutes, Math.max(13, list.length), list.length - at)} class={`row${open ? ' current' : ''}`}>
-                      <button
-                        type="button" data-row class={`book ${item.kind}${back(item) ? ' pale' : ''}`} aria-expanded={wide ? undefined : open} aria-current={wide && open ? 'true' : undefined}
-                        onFocus={() => wide && setActive(item.id)}
-                        onClick={() => setActive(!wide && open ? null : item.id)}
-                        onDblClick={() => wide && act(item, 'open')}
-                        onKeyDown={(event) => {
-                          if (event.key !== 'Enter' || event.repeat || event.metaKey) return;
-                          event.preventDefault();
-                          act(item, 'open');
-                        }}
-                      >
-                        <span class="name">{item.task || item.title}</span>
-                        <span class="aside">{KIND[item.kind]}, {spot(item)}</span>
-                      </button>
+                      <div class={`book ${item.kind}${back(item) ? ' pale' : ''}`}>
+                        <button
+                          type="button" data-row class="face" aria-describedby={`when-${item.id}`} aria-expanded={wide ? undefined : open} aria-current={wide && open ? 'true' : undefined}
+                          onFocus={() => wide && setActive(item.id)}
+                          onClick={() => setActive(!wide && open ? null : item.id)}
+                          onDblClick={() => wide && act(item, 'open')}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter' || event.repeat || event.metaKey) return;
+                            event.preventDefault();
+                            act(item, 'open');
+                          }}
+                        >
+                          <span class="name">{item.task || item.title}</span>
+                        </button>
+                        <Address keys={item.keys} url={item.url} title={item.title} open={() => act(item, 'open')} />
+                        <span class="aside" id={`when-${item.id}`}>{KIND[item.kind]}, {spot(item)}</span>
+                      </div>
                       {!wide && open && <div class="pages"><Details item={item} back={back(item)} today={today.has(item.id)} act={act} settle={settle} settings={settings} shortcuts={shortcuts} /></div>}
                     </li>
                   );
