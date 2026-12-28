@@ -1,4 +1,4 @@
-# Pestañas
+# Candela
 
 A personal Chrome extension for people who leave tabs open "to read later". It
 collects the ones you have not looked at for three days, summarizes them on your
@@ -6,8 +6,8 @@ Mac, closes them when you say so, and proposes up to three each morning. If you
 want, they are also kept as tasks in a plain text note, in Obsidian or in any
 folder. It also notices when the Mac runs short of memory
 and puts forgotten tabs to sleep before it stalls. Any tab can also be saved at once,
-from its right-click menu or from the icon. Candela, the bedside lamp, helps with a few
-words and can be turned off. The interface and the notes are in Spanish.
+from its right-click menu or from the icon. A bedside lamp, also called Candela, helps
+with a few words and can be turned off. The interface and the notes are in Spanish.
 
 Each page is a book on a bedside table: its colour is what to do with it (red do,
 blue read, green look up) and its thickness is the reading time.
@@ -30,13 +30,13 @@ blue read, green look up) and its thickness is the reading time.
 |---|---|
 | ![Memory of the Mac](docs/screenshots/memoria.png) | ![Notice when memory runs short](docs/screenshots/memoria-aviso-oscuro.png) |
 
-| Candela | Her questions, dark |
+| The lamp | Her questions, dark |
 |---|---|
-| ![Candela greets](docs/screenshots/candela-1280-saludo.png) | ![Questions she answers](docs/screenshots/candela-1280-preguntas-oscuro.png) |
+| ![The lamp greets](docs/screenshots/candela-1280-saludo.png) | ![Questions she answers](docs/screenshots/candela-1280-preguntas-oscuro.png) |
 
 | In the popup | Asleep |
 |---|---|
-| ![Candela peeks from the bottom](docs/screenshots/popup.png) | ![Candela asleep, light off](docs/screenshots/candela-1280-dormida.png) |
+| ![The lamp peeks from the bottom](docs/screenshots/popup.png) | ![The lamp asleep, light off](docs/screenshots/candela-1280-dormida.png) |
 
 ## Install
 
@@ -49,15 +49,16 @@ that, the same is done from the popup. There is no build step.
    where you want it.
 3. Optional: double-click `native/install.command` to keep your pages in a note
    too, and to watch the memory. It asks where to keep the notes:
-   - **In Obsidian:** choose your vault and a folder inside it, such as `Pestañas`
-     or `Personal/Pestañas`.
-   - **In another folder:** for example `Pestañas` inside Documents. The notes are
+   - **In Obsidian:** choose your vault and a folder inside it, such as `Candela`
+     or `Personal/Candela`.
+   - **In another folder:** for example `Candela` inside Documents. The notes are
      the same two files, `Tareas.md` and `Archivo.md`, which any text editor opens.
    - **Nowhere:** only to watch the memory of the Mac.
 
    It needs Apple's command line tools (`xcode-select --install`). If the folder is
    in iCloud, Documents or Desktop, macOS asks whether **Pestanas** may use it:
-   press **Allow**.
+   press **Allow**. That is the local program, which keeps the name that the extension
+   had before.
 4. In the extension, open **Ajustes** and press **Comprobar ahora**.
 5. If **Activar resúmenes** appears, press it once. Chrome then downloads its
    model.
@@ -78,6 +79,12 @@ extension from Chrome deletes what it stored, so keep a copy now and then:
   are also written to your notes, if you keep them.
 
 ### Updating and removing
+
+Up to version 1.8 the extension was called Pestañas. Updating keeps everything: it is the
+same extension for Chrome, your notes stay in their folder with the name you gave it, and
+copies downloaded before can still be recovered. The local program does not need to be
+installed again for the new name. The notes keep their heading, `# Pestañas`, which there
+means the tabs.
 
 To update, replace the files, reload the extension and run the installer again if you
 use it; Enter keeps your choice and `n` changes it. macOS may ask once more, because the
@@ -166,11 +173,11 @@ Extensions can neither read nor change that setting. `chrome.tabs.discard()` doe
 not have its protections: in Chromium 161 it unloaded pinned and protected tabs and
 half-filled forms, and lost what was written in rich editors and password fields.
 
-## Candela
+## The lamp
 
-The lamp by the pile is somebody. She says one thing at a time, always from what is
-stored or from what just happened, and offers at most two actions, all of which are
-also somewhere on the screen. There is no AI model behind her: her sentences are written in
+The lamp by the pile is somebody. She is called Candela, like the extension. She says one
+thing at a time, always from what is stored or from what just happened, and offers at most
+two actions, all of which are also somewhere on the screen. There is no AI model behind her: her sentences are written in
 `extension/lib/candela.js`, and nothing is sent anywhere.
 
 - **What she tells:** how long today's pages take, which site has most forgotten
@@ -182,7 +189,8 @@ also somewhere on the screen. There is no AI model behind her: her sentences are
 - **Pull her cord** and she sleeps, silent and with the light off, in every window and
   after a restart, until you touch her or pull it again. Where she has no cord, as in the
   popup, **Apagar la luz** is among her questions.
-- **Remove her** in **Ajustes**, with **Mostrar a Candela**. What stays is the plain lamp.
+- **Remove her** in **Ajustes**, with **Lámpara que habla**. The extension stays
+  as it was, with a plain lamp.
 - Her eyes follow the pointer and she blinks, unless macOS asks for reduced motion or the
   page is hidden.
 
@@ -231,7 +239,8 @@ It does not ask for history, bookmarks, downloads or notifications.
 - The local program opens no ports, only answers this extension, and only uses
   the two notes in the chosen folder, if any. The other thing it does is to read four numbers
   about memory from macOS. It is built on your Mac, in
-  `~/Library/Application Support/Pestanas Chrome`.
+  `~/Library/Application Support/Pestanas Chrome`, which keeps the earlier name so that
+  macOS does not take it for another program.
 - macOS never asks about Apple's own Python, it just refuses iCloud folders. So
   Chrome starts a small signed program, built from `native/launcher.c`, which runs
   the Python code. The permission goes to that program only, not to Chrome or to
