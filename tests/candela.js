@@ -399,6 +399,19 @@ try {
 
   await step('Obsidian: she tells it once, then the screen does', async () => {
     const host = { ok: false, error: 'no_access' };
+    for (const [width, height] of [[360, 420], [360, 740], [760, 900], [1000, 640], [1280, 860]]) {
+      await start('hoy', { host, width, height });
+      await page.locator('.band, .light p', { hasText: 'Obsidian no recibe tus páginas.' }).first().waitFor();
+      await pause(300);
+      assert.equal(await page.locator('.band, .light', { hasText: 'Obsidian no recibe tus páginas.' }).count(), 1, `once at ${width}x${height}`);
+    }
+    // Where there is room for her words, they are hers: also where she peeks.
+    for (const [view, query, width, height] of [['guardadas', '', 1280, 860], ['cerrar', '', 360, 740], ['memoria', '', 1280, 860], ['hoy', '?popup', 420, 580], ['cerrar', '?popup', 420, 580]]) {
+      await start(view, { host, query, width, height });
+      await says('Obsidian no recibe tus páginas.');
+      await pause(300);
+      assert.equal(await page.locator('.band').count(), 0, `hers in ${view}${query}`);
+    }
     await start('hoy', { host });
     await says('Obsidian no recibe tus páginas.');
     assert.equal(await page.locator('.band').count(), 0);
@@ -436,8 +449,7 @@ try {
     }
     await page.emulateMedia({ colorScheme: 'light' });
     await start('hoy', { width: 360, height: 420 });
-    await page.evaluate(() => scrollTo(0, 0));
-    await pause(300);
+    await until(() => page.evaluate(() => scrollY === 0 && Boolean(document.querySelector('.light'))), 'drawn');
     await page.keyboard.press('e');
     const toast = page.locator('.toast', { hasText: 'Marcada como hecha.' });
     await toast.waitFor();
@@ -447,6 +459,48 @@ try {
     await until(async () => (await toast.count()) === 0, 'one place');
     await pause(500);
     assert.equal(await toast.count() + await page.locator('.light').count(), 1, 'settled');
+  });
+
+  await step('what just happened can always be read and undone, in one place', async () => {
+    const other = await context.newPage();
+    // The order in which the browser measures is not to be relied on: here it never tells.
+    await other.addInitScript(() => {
+      globalThis.IntersectionObserver = class { observe() {} disconnect() {} };
+      globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+    });
+    for (const on of [page, other]) {
+      await on.bringToFront();
+      for (const width of [360, 1000]) {
+        for (let height = 360; height <= 860; height += 100) {
+          for (const end of [false, true]) {
+            await start('hoy', { on, width, height });
+            await on.locator('.light p', { hasText: 'Las tres de hoy' }).waitFor();
+            if (end) await on.evaluate(() => scrollTo(0, document.body.scrollHeight));
+            // Once painted, the key is heard.
+            await on.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+            await on.keyboard.press('e');
+            const told = on.locator('.toast, .light', { hasText: 'Marcada como hecha.' });
+            await told.first().waitFor();
+            const look = () => on.evaluate(() => [...document.querySelectorAll('.toast, .light')].map((el) => {
+              const { left, width: wide, top, height: high } = el.querySelector('button').getBoundingClientRect();
+              const text = el.firstElementChild.getBoundingClientRect();
+              const free = (x, y) => el.contains(document.elementFromPoint(x, y));
+              return [el.className, el.innerText.includes('Marcada como hecha.'), free(left + wide / 2, top + high / 2), free(text.left + 5, text.top + text.height / 2)].join();
+            }));
+            // Still there when everything has stopped moving.
+            let before;
+            await until(async () => {
+              const now = (await look()).join(' ');
+              const same = now === before && /^(toast|light),true,true,true$/.test(now);
+              before = now;
+              return same;
+            }, `told where it can be read, ${width}x${height} ${end ? 'end' : 'top'}`).catch((error) => { error.message += `: ${before}`; throw error; });
+          }
+        }
+      }
+    }
+    await other.close();
+    await page.bringToFront();
   });
 
   await step('follows the pointer and blinks, but not with reduced motion or out of sight', async () => {

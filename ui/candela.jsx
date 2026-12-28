@@ -2,7 +2,7 @@
 // how she looks, where she stands and when it is her turn to speak.
 import { createContext } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { alarm, answer, changeCandela, emptyCandela, remark, told, TOUR, wasTold } from '../extension/lib/candela.js';
+import { alarm, answer, changeCandela, emptyCandela, obsidian, remark, told, TOUR, wasTold } from '../extension/lib/candela.js';
 import { Button, Lamp, useMedia } from './kit.jsx';
 
 /** Null when she was removed: then the plain lamp stays where it was. */
@@ -17,8 +17,12 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
   const [candela, setCandela] = useState(first);
   const [talk, setTalk] = useState(() => (first.shown && !first.asleep && !first.met ? { id: 'hello' } : null));
   const [comment, setComment] = useState(null);
-  // Null until it is measured: a notice waits for it, or it would depend on which came first.
+  // Null until she is measured, which is before the first painting: a notice above
+  // would push her down before knowing whether she had room.
   const [seen, setSeen] = useState(null);
+  useEffect(() => setSeen((now) => now ?? false), []);
+  // What the screen took over, because she was out of sight or her words did not fit.
+  const [handed, setHanded] = useState(null);
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
   const [spoken, setSpoken] = useState('');
   const roomy = useMedia('(min-width: 560px)');
@@ -81,6 +85,7 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
     if (place.current === route) return;
     place.current = route;
     setComment(null);
+    setHanded(null);
     if (talk?.id === 'hello') change(() => ({ met: true }));
     if (talk && !(talk.id === 'tour' && TOUR[talk.arg] === route)) setTalk(null);
   });
@@ -102,12 +107,16 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
 
   const warning = awake ? alarm(context) : null;
   // A problem that goes on is not silenced by a message: the screen shows that one.
-  const tellsNews = awake && seen !== false && Boolean(news) && talk?.over !== news && !warning && comment !== 'obsidian';
+  // About to be told: its notice is not drawn meanwhile.
+  const coming = awake && comment === null && !talk && !news && !busy && !warning && remark(context) === obsidian;
+  const matter = warning?.key ?? (comment === 'obsidian' || coming ? 'obsidian' : news);
+  const tells = awake && seen !== false && handed?.matter !== matter;
+  const tellsNews = tells && Boolean(news) && talk?.over !== news && !warning && comment !== 'obsidian';
   const fresh = awake && comment !== null ? remark(comment === 'obsidian' ? { ...context, candela: emptyCandela() } : context) : null;
   const still = fresh?.key === comment ? fresh : null;
   useLayoutEffect(() => {
     if (!awake || !visible) return;
-    if (warning && !talk && seen && !wasTold(candela, warning.key, state, context.now)) change((old) => told(old, warning.key, state, context.now));
+    if (warning && !talk && tells && !wasTold(candela, warning.key, state, context.now)) change((old) => told(old, warning.key, state, context.now));
     if (comment !== null && !still) setComment(null);
     else if (comment === null && !talk && !news && !busy && !warning) {
       const next = remark(context);
@@ -122,8 +131,8 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
     said = { mood: news.mood ?? 'glad', text: news.text, acts: news.undo ? [{ label: 'Deshacer', run: 'undo' }] : [] };
   } else if (awake && busy) said = { mood: 'calm', text: 'Las estoy durmiendo. Tarda unos segundos.', acts: [] };
   else if (talk && (talk.id === 'bye' ? candela.shown && candela.asleep : awake)) said = { ...answer(talk, context), asked: true };
-  else if (warning) said = seen ? { ...warning, alarm: true } : null;
-  else said = still;
+  else if (warning) said = tells ? { ...warning, alarm: true } : null;
+  else said = comment === 'obsidian' && !tells ? null : still;
 
   // Read out once. The same words coming back after a message are not news.
   const words = said?.text ?? '';
@@ -177,6 +186,17 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
     }
     return undefined;
   };
+  /**
+   * Whether she can be read whole. What matters goes to the screen as soon as she
+   * cannot, and comes back only if the owner moves the page: words that come and go
+   * also move her, and she would never settle. `fresh` words that do not fit stay there.
+   */
+  const measured = (whole, { fresh, moved, resized } = {}) => {
+    setSeen(whole);
+    if (whole) {
+      if (moved || resized) setHanded((now) => (now?.final && !resized ? now : null));
+    } else if (matter && !talk) setHanded((now) => (now?.matter === matter && (now.final || !fresh) ? now : { matter, final: Boolean(fresh) }));
+  };
   const latestAct = useRef(act);
   latestAct.current = act;
   const touch = () => {
@@ -189,7 +209,7 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
   };
   const short = memory.state === 'tight' || memory.state === 'limit';
   return {
-    candela, awake, said, spoken, act, touch, held, setSeen, cord: context.cord, talking: Boolean(talk),
+    candela, awake, said, spoken, act, touch, held, measured, cord: context.cord, talking: Boolean(talk),
     mood: said?.mood ?? (candela.asleep ? 'off' : short ? 'worry' : 'calm'),
     toggle: () => (candela.asleep ? wake() : sleep()),
     /** With a change from Ajustes, which takes effect in every window at once. */
@@ -201,7 +221,7 @@ export function useCandela({ first, route, state, memory, idle, news, busy, popu
     },
     /** What she is telling herself, so that nobody else does. */
     tellsNews,
-    tells: (what) => awake && seen !== false && !talk && (what === 'memory' ? !idle || Boolean(warning) : comment === 'obsidian' && !warning),
+    tells: (what) => tells && !talk && (what === 'memory' ? !idle || Boolean(warning) : (comment === 'obsidian' || coming) && !warning),
   };
 }
 
@@ -320,24 +340,53 @@ function Figure({ her, place }) {
   const [pull, setPull] = useState(0);
   const sill = place === 'sill';
   const cord = !sill || her.cord;
-  const speaking = Boolean(said);
   useLife(svg, awake);
 
-  // On screen or not. She counts as gone only when nearly all of her is, so that
-  // words appearing above her do not make her come and go.
+  // Measured with every change, before it is painted, and when the page moves.
+  const words = said?.text;
+  const last = useRef();
+  const measure = useRef();
+  measure.current = (why) => {
+    // In the lower part of the window the table covers what is behind it.
+    const table = who.current.closest('.foot') ? null : document.querySelector('.foot');
+    const end = Math.min(innerHeight, table?.getBoundingClientRect().top ?? innerHeight);
+    const el = light.current ?? who.current;
+    // Her words grow from their lower edge when they appear.
+    const { bottom } = el.getBoundingClientRect();
+    const top = bottom - el.offsetHeight;
+    // Peeking, a part of her is always behind the table. Her words are read whole.
+    const enough = light.current ? 0.9 : 0.7;
+    her.measured(Math.min(bottom, end) - Math.max(top, 0) >= el.offsetHeight * enough, why);
+  };
+  useLayoutEffect(() => {
+    const fresh = Boolean(words) && last.current !== words;
+    last.current = words;
+    measure.current({ fresh });
+  });
   useEffect(() => {
-    const parts = new Map();
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) parts.set(entry.target, entry.intersectionRatio);
-      const most = Math.max(...parts.values());
-      if (parts.get(who.current) >= 0.9) her.setSeen(true);
-      else if (most < 0.25) her.setSeen(false);
-      else her.setSeen((before) => before ?? true);
-    }, { threshold: [0, 0.25, 0.9] });
-    observer.observe(who.current);
-    if (light.current) observer.observe(light.current);
-    return () => observer.disconnect();
-  }, [speaking]);
+    let frame = 0;
+    const why = {};
+    const soon = (reason) => () => {
+      why[reason] = true;
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        measure.current({ ...why });
+        why.moved = why.resized = false;
+      });
+    };
+    const [moved, resized, shifted] = ['moved', 'resized', 'shifted'].map(soon);
+    addEventListener('scroll', moved, { passive: true });
+    addEventListener('resize', resized);
+    // A notice above, or the pile, may push her.
+    const size = new ResizeObserver(shifted);
+    for (const el of [document.body, ...document.querySelectorAll('main, main > *')]) size.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener('scroll', moved);
+      removeEventListener('resize', resized);
+      size.disconnect();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (!held.current) return;
