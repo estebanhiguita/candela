@@ -557,7 +557,7 @@ class HostTest(NotesCase):
         home = self.home()
         self.install("--uninstall")
         shown = self.install(typed="2\n\n\n", home=home).stdout
-        self.folder = os.path.join(home, "Documents", "Pestañas")
+        self.folder = os.path.join(home, "Documents", "Candela")
         self.assertIn("Las notas quedarán en: " + self.folder, shown)
         reply = self.call({"protocol": 1, "type": "sync", "items": [item(1), item(2, archived=True)]})
         self.assertEqual([r["status"] for r in reply["results"]], ["ok", "ok"])
@@ -573,6 +573,46 @@ class HostTest(NotesCase):
         os.symlink("/etc/hosts", self.path())
         self.assertEqual(self.call({"protocol": 1, "type": "sync", "items": [item()]})["error"], "unsafe_file")
         self.assertTrue(self.manifest["path"].startswith(self.app))
+
+    def test_the_folder_that_already_has_the_notes_is_suggested(self):
+        home = self.home()
+        documents = os.path.join(home, "Documents")
+        old = os.path.join(documents, "Pestañas")
+        os.makedirs(old)
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            self.assertEqual(install.suggested("~/Documents"), "Candela", "empty, it says nothing")
+            # Somebody can be called that too, and have tasks.
+            os.makedirs(os.path.join(documents, "Candela"))
+            with open(os.path.join(documents, "Candela", ns.TASKS), "w") as handle:
+                handle.write("- [ ] Llamar a Candela\n")
+            for name in (ns.TASKS, ns.ARCHIVE):
+                with open(os.path.join(old, name), "w") as handle:
+                    handle.write("- [ ] Leer: x ^%s\n" % ident(1))
+                self.assertEqual(install.suggested("~/Documents"), "Pestañas", name)
+                os.remove(os.path.join(old, name))
+            with open(os.path.join(old, ns.TASKS), "w") as handle:
+                handle.write("- [ ] Leer: x ^%s\n" % ident(1))
+        self.install("--uninstall")
+        for args, typed in ((("--inside", documents), ""), ((), "n\n2\n%s\n\n" % documents)):
+            self.assertIn("Las notas quedarán en: " + old, self.install(*args, typed=typed, home=home).stdout)
+        self.assertEqual(os.listdir(os.path.join(documents, "Candela")), [ns.TASKS])
+
+    def test_the_new_name_keeps_the_program_of_1_8(self):
+        old = self.old_version("451b7fc")
+        self.install("--uninstall")
+        self.install("--vault", self.vault, "--folder", "Pestañas", native=old)
+        self.call({"protocol": 1, "type": "sync", "items": [item(1), item(2)]})
+        before, name = self.manifest, self.notes
+        program, note = os.stat(before["path"]), self.text()
+        self.install(typed="\n")
+        # The permission of macOS belongs to that very file.
+        after = os.stat(self.manifest["path"])
+        self.assertEqual(self.manifest["path"], before["path"])
+        self.assertEqual((after.st_ino, after.st_mtime_ns), (program.st_ino, program.st_mtime_ns))
+        self.assertEqual(self.manifest["allowed_origins"], before["allowed_origins"])
+        reply = self.call({"protocol": 1, "type": "sync", "notes": name, "items": [item(1, base=OPEN), item(2, base=OPEN)]})
+        self.assertEqual([r["status"] for r in reply["results"]], ["ok", "ok"])
+        self.assertEqual(self.text(), note)
 
     def test_only_the_memory(self):
         self.install("--uninstall")
@@ -604,7 +644,7 @@ class HostTest(NotesCase):
         self.assertNotEqual(self.notes, vault_name)
         folder_name = self.notes
         self.assertTrue(self.call({"protocol": 1, "type": "sync", "notes": folder_name, "items": [item(1), item(2)]})["ok"])
-        self.folder = os.path.join(home, "Documents", "Pestañas")
+        self.folder = os.path.join(home, "Documents", "Candela")
         self.assertIn(ident(2), self.text())
 
         shown = self.install(typed="n\n3\n", home=home).stdout
@@ -632,7 +672,9 @@ class HostTest(NotesCase):
         self.assertEqual(now(), name, "installed again")
         program = self.manifest["path"]
         for other in ("PESTAÑAS", "Pestan\u0303as"):
-            self.assertNotIn("anterior", self.install("--vault", self.vault, "--folder", other).stdout)
+            shown = self.install("--vault", self.vault, "--folder", other).stdout
+            self.assertNotIn("notas anteriores", shown)
+            self.assertNotIn("carpeta anterior", shown)
             self.assertEqual(self.manifest["path"], program)
         os.rename(self.folder, os.path.join(self.vault, "Movida"))
         self.assertIn("ya no está", self.install("--vault", self.vault, "--folder", "Movida").stdout)

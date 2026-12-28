@@ -27,9 +27,12 @@ import note_store  # noqa: E402
 HOST_NAME = "dev.pestanas.notes"
 MANIFEST = os.path.join(HERE, "..", "extension", "manifest.json")
 SUPPORT = os.path.expanduser("~/Library/Application Support")
-# The name macOS shows when it asks for permission.
+# The name macOS shows when it asks for permission. It is the one that the extension had
+# before: the permission already given belongs to it, as do the names of the host and of its folder.
 PROGRAM = "Pestanas"
 BUILD = "programa-"
+NOTES = "Candela"
+OLD_NOTES = "Pestañas"  # What was suggested up to version 1.8.
 OLD_FILES = ("host.py", "note_store.py")  # Up to version 1.1.
 
 
@@ -57,7 +60,7 @@ def notes_folder(vault, inside):
         sys.exit("Esa carpeta no parece una bóveda de Obsidian (no contiene .obsidian).")
     parts = [part for part in inside.split("/") if part]
     if not parts or any(part.startswith(".") for part in parts):
-        sys.exit("La carpeta debe estar dentro de la bóveda, por ejemplo: Pestañas")
+        sys.exit("La carpeta debe estar dentro de la bóveda, por ejemplo: Candela")
     folder = os.path.join(vault, *parts)
     parent = os.path.dirname(folder)
     if not os.path.isdir(parent):
@@ -88,7 +91,7 @@ def plain_folder(outside, inside, app_dir=None):
         sys.exit("No existe la carpeta: " + outside)
     parts = [part for part in inside.split("/") if part]
     if not parts or any(part.startswith(".") for part in parts):
-        sys.exit("Escribe el nombre de una carpeta, por ejemplo: Pestañas")
+        sys.exit("Escribe el nombre de una carpeta, por ejemplo: Candela")
     folder = os.path.join(outside, *parts)
     if not os.path.isdir(os.path.dirname(folder)):
         sys.exit("Primero crea esta carpeta: " + os.path.dirname(folder))
@@ -121,7 +124,7 @@ def plain_folder(outside, inside, app_dir=None):
         sys.exit(unsafe)
     for managed in (os.path.join(HERE, ".."), app_dir):
         if managed and any(same(path, managed) for path in chain):
-            sys.exit("Esa carpeta es de Pestañas y se reemplaza al actualizar. Elige otra.")
+            sys.exit("Esa carpeta es de la extensión y se reemplaza al actualizar. Elige otra.")
     # The home folder too, in case it is somebody else's.
     private = depth is None  # On other disks macOS often gives everything to everybody.
     for path in reversed(list(filter(os.path.exists, own if depth is None else chain[:depth + 1]))):
@@ -277,12 +280,32 @@ def ask(question, default=None):
     return answer or default or sys.exit("Cancelado: no se cambió nada.")
 
 
+def has_pages(folder):
+    """Whether its notes are ours, and not somebody's own with the same names."""
+    for name in (note_store.TASKS, note_store.ARCHIVE):
+        path = os.path.join(folder, name)
+        try:
+            if os.path.isfile(path):
+                with open(path, "rb") as handle:
+                    if b" ^pst-" in handle.read(note_store.MAX_NOTE_BYTES):
+                        return True
+        except OSError:
+            pass
+    return False
+
+
+def suggested(outside):
+    """The name for the folder of the notes: the one that already holds them, if any."""
+    outside = os.path.expanduser(outside)
+    return next((name for name in (NOTES, OLD_NOTES) if has_pages(os.path.join(outside, name))), NOTES)
+
+
 def choose(args, saved, usable):
     """Returns the place and the folder, or None when no notes are kept."""
     if args.no_notes:
         return "none", None
     if args.inside:
-        return "folder", plain_folder(args.inside, args.folder or "Pestañas", args.app_dir)
+        return "folder", plain_folder(args.inside, args.folder or suggested(args.inside), args.app_dir)
     if not args.vault and not args.folder and usable:
         print("Ahora no guardas notas: solo se vigila la memoria." if saved["place"] == "none"
               else "Tus notas están en: " + saved["folder"])
@@ -302,10 +325,12 @@ def choose(args, saved, usable):
         return "none", None
     if answer == "2":
         outside = ask("Arrastra aquí la carpeta donde irán y pulsa Enter [Documentos]: ", "~/Documents")
-        inside = ask("Nombre de la carpeta de notas dentro de ella [Pestañas]: ", "Pestañas")
+        name = suggested(outside)
+        inside = ask("Nombre de la carpeta de notas dentro de ella [%s]: " % name, name)
         return "folder", plain_folder(outside, inside, args.app_dir)
     vault = args.vault or ask("Arrastra aquí la carpeta de tu bóveda de Obsidian y pulsa Enter: ")
-    inside = args.folder or ask("Carpeta para las notas dentro de la bóveda [Pestañas]: ", "Pestañas")
+    name = suggested(vault)
+    inside = args.folder or ask("Carpeta para las notas dentro de la bóveda [%s]: " % name, name)
     return "obsidian", notes_folder(vault, inside)
 
 
@@ -339,7 +364,7 @@ def remove_programs(app_dir, keep=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Instala el programa local de Pestañas.")
+    parser = argparse.ArgumentParser(description="Instala el programa local de Candela.")
     parser.add_argument("--vault", help="carpeta de la bóveda de Obsidian")
     parser.add_argument("--inside", help="carpeta tuya, fuera de Obsidian, donde quedará la de las notas")
     parser.add_argument("--folder", help="nombre de la carpeta de notas, dentro de la bóveda o de la carpeta")
@@ -382,7 +407,7 @@ def main():
     program = build(app_dir, program_source(folder, extension_id(), place, unnamed if folder else ""))
     manifest = {
         "name": HOST_NAME,
-        "description": "Keeps the notes of Pestañas and reads the memory of the Mac",
+        "description": "Keeps the notes of Candela and reads the memory of the Mac",
         "path": program,
         "type": "stdio",
         "allowed_origins": [origin],
@@ -396,10 +421,10 @@ def main():
 
     tell_change(before, folder)
     if folder:
-        print("Comprobando la carpeta. Si macOS pregunta por «%s», pulsa Permitir." % PROGRAM, flush=True)
+        print("Comprobando la carpeta. Si macOS pregunta por «%s», el nombre anterior de Candela, pulsa Permitir." % PROGRAM, flush=True)
     error = check(program, origin)
     if error == "no_access":
-        sys.exit("macOS no dio permiso a «%s». Abre Ajustes del Sistema > Privacidad y seguridad > "
+        sys.exit("macOS no dio permiso a «%s», el nombre anterior de Candela. Abre Ajustes del Sistema > Privacidad y seguridad > "
                  "Archivos y carpetas, actívalo ahí y vuelve a abrir este instalador." % PROGRAM)
     if error:
         sys.exit("El programa quedó instalado, pero no %s (%s)."
